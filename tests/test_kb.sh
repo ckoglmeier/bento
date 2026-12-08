@@ -133,7 +133,8 @@ check "existing instructions kept" "$(cat "$FAKE/.codex/AGENTS.md")" "Keep this.
 [[ $(grep -c 'writable_roots' "$FAKE/.codex/config.toml") == 1 ]] && echo "ok   codex root added once" || { echo "FAIL codex root"; fail=1; }
 check "owner in block" "$(cat "$FAKE/.claude/CLAUDE.md")" "sam, Claude and Codex"
 check "block knows open bento" "$(cat "$FAKE/.claude/CLAUDE.md")" 'says "open bento", run `kb open`'
-check "block knows note for bento" "$(cat "$FAKE/.codex/AGENTS.md")" "--to scratchpad --as codex"
+check "block knows note for bento" "$(cat "$FAKE/.codex/AGENTS.md")" "--for sam --as codex"
+check "block knows review bento" "$(cat "$FAKE/.claude/CLAUDE.md")" 'says "review bento"'
 check "rules fill in owner" "$("$KB" rules)" "for sam, Claude and Codex"
 ls -a "$BENTO_HOME" | grep -q '^\.kb-' && { echo "FAIL temp files left"; fail=1; } || echo "ok   no temp files left"
 
@@ -237,8 +238,8 @@ env -u CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID=thread-2 "$KB" review $N --as code
 [[ ! -s "$WOKE" ]] && echo "ok   a session isn't woken by its own actions" || { echo "FAIL self wake"; cat "$WOKE"; fail=1; }
 
 # Calendar and tracking.
-"$KB" add "Old name check" -p x --to desk >/dev/null
-check "desk still works as an alias" "$(grep -c '^## Desk' "$BENTO_HOME/BOARD.md"; grep -c '^## Scratchpad' "$BENTO_HOME/BOARD.md")" "1"
+check "desk lands in Backlog" "$("$KB" add "Old name check" -p x --to desk)" "to Backlog"
+check "no Scratchpad column" "$(grep -c '^## Scratchpad\|^## Desk' "$BENTO_HOME/BOARD.md")" "0"
 check "bad date refused" "$("$KB" add x --target soon 2>&1)" "Dates look like"
 TODAY=$(date +%F); SOON=$(date -v+3d +%F); FAR=$(date -v+60d +%F); PAST=$(date -v-2d +%F)
 "$KB" add "Dep build" -p cal --kind milestone --target "$FAR" >/dev/null; DEP=$("$KB" --json | python3 -c "import json,sys;d=json.load(sys.stdin);print([c['id'] for x in d['columns'] for c in x['cards'] if c['title']=='Dep build'][0])")
@@ -279,15 +280,14 @@ check "target api refuses other fields" "$(code -H 'Content-Type: application/js
 check "board data has tracking" "$(curl -s http://127.0.0.1:47470/api/board)" '"tracking"'
 check "writing kind allowed" "$("$KB" plan writing 'Launch essay' -p cal)" "writing-launch-essay.md"
 
-# Scratchpad: notes and ideas are one thing.
-check "scratchpad note saved" "$("$KB" add "Big idea" --to scratchpad -p ideas)" "to Scratchpad"
+# Notes: the Scratchpad is gone; a note is a Backlog card for the owner.
+check "old scratchpad note lands in Backlog" "$("$KB" add "Big idea" --to scratchpad -p ideas)" "to Backlog"
 IDEA=$("$KB" --json | python3 -c "import json,sys;d=json.load(sys.stdin);print([c['id'] for x in d['columns'] for c in x['cards'] if c['title']=='Big idea'][0])")
 check "scratchpad note belongs to the owner" "$("$KB" show $IDEA)" "for: sam"
 check "idea isn't a kind" "$("$KB" add x --kind idea 2>&1)" "Kind must be"
 checkn "scratchpad isn't offered as work" "$("$KB" next --as codex --all-projects)" "Big idea"
-"$KB" set $IDEA kind idea >/dev/null; "$KB" move $IDEA backlog >/dev/null
-checkn "promoting clears any old label" "$("$KB" show $IDEA)" "kind: idea"
-check "promoted note is for anyone" "$("$KB" show $IDEA)" "for: any"
+check "moving to the scratchpad is refused" "$("$KB" move $IDEA scratchpad 2>&1)" "Scratchpad is gone"
+check "a note isn't in the owner's inbox" "$("$KB" inbox -p ideas)" "Nothing is waiting"
 
 # Delete and restore.
 ID0=$("$KB" add "Base epic" -p del | newid)
@@ -359,7 +359,7 @@ IR=$("$KB" add "Built it" -p inb --to next --done-when x | newid)
 IP=$("$KB" add "Planned" -p inb --done-when x | newid); "$KB" plan implementation "Inbox plan" -p inb --epics $IP >/dev/null
 "$KB" add "Loose idea" --to scratchpad -p inb >/dev/null
 check "inbox lists what's waiting" "$("$KB" inbox -p inb)" "which database?"
-check "inbox default order" "$(sections)" "blocked,plans,review,done-when,scratchpad"
+check "inbox default order" "$(sections)" "blocked,plans,review,done-when"
 check "inbox order can be set" "$("$KB" inbox --order review,blocked)" "Inbox order: review, blocked"
 check "inbox follows the order" "$(sections)" "review,blocked"
 checkn "inbox hides sections left out" "$("$KB" inbox -p inb)" "Loose idea"
@@ -368,7 +368,7 @@ check "unknown inbox section refused" "$("$KB" inbox --order review,nope 2>&1)" 
 check "a card shows in the higher section" "$(section_of $IN)" "['yours']"
 "$KB" inbox --order done-when,yours >/dev/null
 check "and moves when the order changes" "$(section_of $IN)" "['done-when']"
-check "inbox order resets" "$("$KB" inbox --reset)" "blocked, asked, unaccepted, plans, review, changed, done-when, quiet, yours, milestones, scratchpad"
+check "inbox order resets" "$("$KB" inbox --reset)" "blocked, asked, unaccepted, plans, review, changed, done-when, quiet, yours, milestones"
 check "board data has the inbox" "$(curl -s $U/api/board)" '"inbox_order"'
 check "answer clears a block" "$(code -H "$J" -d "{\"id\":\"$IB\",\"text\":\"Postgres\"}" $U/api/answer)" "200"
 check "answer is noted as a decision" "$("$KB" show $IB)" "answered (D1): Postgres"
@@ -384,8 +384,8 @@ check "done-when api" "$(code -H "$J" -d "{\"id\":\"$IN\",\"field\":\"done when\
 check "done-when saved" "$("$KB" show $IN)" "done when: it ships"
 code -H "$J" -d "{\"plan\":\"products/inb/plans/implementation-inbox-plan.md\",\"decision\":\"changes\",\"comment\":\"more\"}" $U/api/review >/dev/null
 checkn "changes requested waits on the agent, not the owner" "$("$KB" inbox -p inb)" "Planned"
-check "inbox order api" "$(code -H "$J" -d '{"order":["scratchpad","review"]}' $U/api/inbox-order)" "200"
-check "inbox order api saved" "$(cat "$BENTO_HOME/bento.json")" '"scratchpad"'
+check "inbox order api" "$(code -H "$J" -d '{"order":["quiet","review"]}' $U/api/inbox-order)" "200"
+check "inbox order api saved" "$(cat "$BENTO_HOME/bento.json")" '"quiet"'
 check "inbox order api refuses junk" "$(code -H "$J" -d '{"order":"blocked"}' $U/api/inbox-order)" "400"
 "$KB" inbox --reset >/dev/null
 OLD=$("$KB" add "Past launch" -p inb --kind milestone --target "$(date -v-3d +%F)" | newid)
@@ -399,7 +399,7 @@ check "review takes a link" "$("$KB" review $IL --as codex --link https://stagin
 check "link saved on the card" "$("$KB" show $IL)" "link: https://staging.example.com/b"
 LINKS=$("$KB" inbox -p inb --json | python3 -c "import json,sys; print([i['links'] for i in json.load(sys.stdin)['items'] if i['id']=='$IL'][0])")
 check "inbox item carries the link first" "$LINKS" "['https://staging.example.com/b', 'https://preview.example.com/a']"
-"$KB" add "Check the copy" -p inb --for sam --source products/inb/plans/implementation-inbox-plan.md >/dev/null
+"$KB" add "Check the copy" -p inb --for sam --to next --source products/inb/plans/implementation-inbox-plan.md >/dev/null
 check "inbox item carries the source doc" "$("$KB" inbox -p inb --json)" '"source": "products/inb/plans/implementation-inbox-plan.md"'
 check "rules ask agents for a link" "$("$KB" rules)" "--link <where to check it>"
 
@@ -529,7 +529,7 @@ open(p, "w").write(t.replace("| --- | --- | --- | --- |\n", "| --- | --- | --- |
 PY
 check "a filled plan section counts" "$("$KB" test-plan $T2 2>&1)" "already has a testing plan in products/qa/plans/implementation-import.md"
 check "untested is allowed but said out loud" "$("$KB" review $T2 --as codex --untested "no sample board yet")" "in Review"
-check "inbox flags untested work" "$("$KB" inbox)" "NOT TESTED: no sample board yet"
+check "inbox flags untested work" "$("$KB" inbox --all)" "NOT TESTED: no sample board yet"
 T3=$("$KB" add "Owner's own" -p qa --to doing | newid)
 check "the owner can review without tests" "$("$KB" review $T3 --as sam)" "in Review"
 T4=$("$KB" add "No home" --to next | newid)
@@ -552,7 +552,7 @@ A2=$("$KB" add "Unasked" -p qa | newid)
 check "stop via api" "$(code -H "$J" -d "{\"id\":\"$A2\",\"decision\":\"stop\"}" $U/api/confirm)" "200"
 check "stopped goes back to Backlog" "$("$KB" show $A2)" "[Backlog]"
 check "stopped is unclaimed" "$("$KB" show $A2 | grep -c claimed:)" "0"
-check "scratchpad still can't be claimed" "$("$KB" claim $("$KB" add "idea" --to scratchpad | newid) --as codex --also --asked "x" 2>&1)" "not Next"
+check "a note for the owner can't be claimed" "$("$KB" claim $("$KB" add "idea" --to scratchpad | newid) --as codex --also --asked "x" 2>&1)" "for sam"
 
 # Project numbers, and moving an old board onto them.
 SAVED_HOME="$BENTO_HOME"; export BENTO_HOME="$T/legacy"; mkdir -p "$BENTO_HOME/products/web/plans"
@@ -631,14 +631,14 @@ check "need in Doing refuses" "$("$KB" claim $RB --as codex --also 2>&1)" "waiti
 check "need in Doing refuses --asked" "$("$KB" claim $RC --as codex --also --asked "go on" 2>&1)" "waiting on $RA"
 check "next doesn't offer it" "$("$KB" next --as codex -p rv 2>&1)" "$RB Needs base: waiting on $RA"
 "$KB" review $RA --as codex --untested "n/a" >/dev/null
-check "need in Review lets the claim through" "$("$KB" claim $RB --as codex --also)" "builds on $RA"
-check "claim is marked" "$("$KB" show $RB)" "builds on review: $RA"
-check "claim is noted" "$("$KB" show $RB)" "builds on unaccepted work"
-check "asked claim follows the rule" "$("$KB" claim $RC --as codex --also --asked "go on")" "Claimed by codex"
+check "need in Review refuses an ordinary claim" "$("$KB" claim $RB --as codex --also 2>&1)" "waiting on $RA"
+check "asked claim may build on Review" "$("$KB" claim $RC --as codex --also --asked "go on")" "builds on $RA"
+"$KB" confirm $RC >/dev/null
 check "asked claim is marked" "$("$KB" show $RC)" "builds on review: $RA"
 check "inbox shows unaccepted work" "$("$KB" inbox -p rv)" "Builds on $RA, still waiting in Review"
 check "inbox section exists in json" "$("$KB" inbox -p rv --json)" '"unaccepted"'
 check "web board data carries it" "$(curl -s $U/api/board)" "Builds on $RA, still waiting in Review"
+check "agent can't move work to Done" "$("$KB" move $RA done --as codex 2>&1)" "Only sam or the reviewer"
 RD=$("$KB" add "Needs done base" -p rv --to next --done-when d --needs $RA | newid)
 "$KB" send-back $RA "redo it" >/dev/null
 check "sent back need refuses new claims" "$("$KB" claim $RD --as codex --also 2>&1)" "waiting on $RA"
@@ -648,7 +648,45 @@ check "back in Review, plain flag again" "$("$KB" inbox -p rv)" "Builds on $RA, 
 "$KB" move $RA done >/dev/null
 checkn "accepted need clears the flag" "$("$KB" inbox -p rv)" "Builds on"
 check "need in Done claims with no flag" "$("$KB" claim $RD --as codex --also | grep -c 'builds on review')" "0"
-check "rules explain it" "$("$KB" rules)" "Review or Done"
+check "rules explain it" "$("$KB" rules)" "needs\` is Done"
+
+# The reviewer: it sorts Review so the owner sees only what it flags.
+reviewcfg() { python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); c.setdefault("review",{}).update(json.loads(sys.argv[2])); json.dump(c, open(sys.argv[1],"w"))' "$BENTO_HOME/bento.json" "$1"; }
+reviewcfg '{"reviewer": true, "limit": 3}'
+V1=$("$KB" add "Rv one" -p rw --to next --done-when one | newid); V2=$("$KB" add "Rv two" -p rw --to next --done-when two | newid)
+V3=$("$KB" add "Rv three" -p rw --to next --done-when three | newid); V4=$("$KB" add "Rv four" -p rw --to next --done-when four | newid)
+for v in $V1 $V2 $V3; do "$KB" claim $v --as codex --also >/dev/null; "$KB" review $v --as codex --untested "n/a" --link https://example.com/$v >/dev/null; done
+check "review limit refuses new claims" "$("$KB" claim $V4 --as codex --also 2>&1)" "has 3 epics in Review (the limit is 3)"
+check "limit holds for asked work too" "$("$KB" claim $V4 --as codex --also --asked "go" 2>&1)" "the limit is 3"
+check "triage lists unsorted Review" "$("$KB" triage -p rw)" "$V1 Rv one"
+check "triage shows the evidence" "$("$KB" triage -p rw)" "link: https://example.com/$V1"
+checkn "unflagged Review stays out of the owner's inbox" "$("$KB" inbox -p rw)" "Rv one"
+check "an agent can't accept" "$("$KB" accept $V1 --as codex 2>&1)" "Only sam or the reviewer"
+check "reviewer says what it checked" "$("$KB" accept $V1 --as reviewer 2>&1)" "Say what you checked"
+check "reviewer accepts" "$("$KB" accept $V1 --as reviewer --note "link opens, matches done-when")" "Accepted $V1"
+check "accepted is Done" "$("$KB" show $V1)" "[Done]"
+check "acceptance is noted" "$("$KB" show $V1)" "reviewer: accepted: link opens"
+check "reviewer flags" "$("$KB" flag $V2 "pricing copy: your call" --as reviewer)" "flagged for sam"
+check "flagged reaches the inbox" "$("$KB" inbox -p rw)" "pricing copy: your call"
+checkn "triage skips flagged work" "$("$KB" triage -p rw)" "Rv two"
+check "health sends flagged work to the owner" "$("$KB" health -p rw)" "Flagged for you: pricing copy"
+check "digest summarises Review" "$("$KB" digest -p rw)" "Review: 1 flagged for sam, 1 with the reviewer"
+check "reviewer can't accept flagged work" "$("$KB" accept $V2 --as reviewer --note x 2>&1)" "only sam accepts"
+check "only the owner accepts a whole column" "$("$KB" accept --all -p rw --as reviewer 2>&1)" "Only sam accepts a whole column"
+check "claims open again under the limit" "$("$KB" claim $V4 --as codex --also)" "Claimed by codex"
+check "owner accepts a project at once" "$("$KB" accept --all -p rw)" "Accepted $V2, $V3"
+V5=$("$KB" add "Rv five" -p rw --to next --done-when five | newid); "$KB" claim $V5 --as codex --also >/dev/null; "$KB" review $V5 --as codex --untested n/a >/dev/null; "$KB" block $V5 "old hold" >/dev/null
+"$KB" accept $V5 >/dev/null
+checkn "accepting clears a leftover block" "$("$KB" show $V5)" "- blocked:"
+check "the cleared block is noted" "$("$KB" show $V5)" "cleared block on acceptance: old hold"
+check "accept outside Review refused" "$("$KB" accept $V4 2>&1)" "not Review"
+check "flag outside Review refused" "$("$KB" flag $V4 x --as reviewer 2>&1)" "Flag work in Review"
+reviewcfg '{"reviewer": false, "limit": 10}'
+
+# Decisions are the owner's: an agent quotes them.
+check "agent decision needs the owner's words" "$("$KB" decide "Use Stripe" --as codex 2>&1)" "--said"
+check "agent decision with words" "$("$KB" decide "Use Stripe" --as codex --said "go with stripe")" "Recorded D"
+check "the words are kept" "$("$KB" why)" "sam said: go with stripe"
 
 # Capture: notes from the phone or ChatGPT arrive through a synced folder.
 check "capture needs setup" "$("$KB" capture 2>&1)" "kb capture setup"

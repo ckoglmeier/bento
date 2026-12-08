@@ -344,7 +344,7 @@ const EMPTY = {
 };
 let state = null, version = null, dragId = null, editing = null, docsCache = null, currentDoc = null, currentText = null;
 const filters = { project: "", kind: "", mine: false, view: "inbox" };
-const VIEWS = [["inbox", "Inbox"], ["delivery", "Delivery"], ["calendar", "Calendar"], ["scratchpad", "Scratchpad"], ["board", "Board"]];
+const VIEWS = [["inbox", "Inbox"], ["delivery", "Delivery"], ["calendar", "Calendar"], ["board", "Board"]];
 let calMonth = null;
 
 // One lasting element, so a live board update never drops what you're typing.
@@ -566,6 +566,7 @@ function renderViewTabs() {
 function render() {
   const main = $("board");
   renderViewTabs();
+  if (!VIEWS.some(([id]) => id === filters.view)) filters.view = "inbox";  // The Scratchpad view was retired.
   const view = filters.view;
   $("filter-kind").hidden = view === "calendar" || view === "scratchpad" || view === "inbox";
   $("filter-mine").hidden = view === "calendar" || view === "scratchpad" || view === "inbox";
@@ -1217,7 +1218,7 @@ capture.addEventListener("keydown", async (e) => {
   capture.value = "";
   const lines = [`- for: ${state.owner}`];
   if (filters.project) lines.push(`- project: ${filters.project}`);
-  await act("/api/add", { title, column: "Scratchpad", body: lines.join("\n") });
+  await act("/api/add", { title, column: "Backlog", body: lines.join("\n") });
 });
 
 $("filter-project").addEventListener("change", (e) => { filters.project = e.target.value; remember(); render(); });

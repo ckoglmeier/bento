@@ -119,14 +119,17 @@ kb open</code></pre></li>
 
     <h2 id="the-board">The board</h2>
     <p>Every card is numbered within its project: the project's letters, then a number. B12 is the twelfth Bento card, and MA3 is the third card in my-app. Bento picks the letters from each project's name: one letter when it's free, the initials of a longer name like MA for my-app, or more of the name when those are taken. They never change once given, and <code>kb projects</code> lists them. Cards with no project use N. Moving a card to another project gives it the next number there. Its old number keeps working, and so do numbers from before projects had letters, like #36.</p>
-    <p><code>kb open</code> opens the board at <code>http://127.0.0.1:4747</code>, and starts it in the background if it isn't running. You can also tell your agent "open bento". The board has five views:</p>
+    <p><code>kb open</code> opens the board at <code>http://127.0.0.1:4747</code>, and starts it in the background if it isn't running. You can also tell your agent "open bento". The board has four views:</p>
     <ul>
-      <li><strong>Inbox:</strong> one ranked queue of everything waiting on you: blocked cards, work an agent started on your word, plans to approve, finished work to accept, done-whens an agent changed, Next cards missing a done-when, work that's gone quiet, epics assigned to you, milestones past their date, and Scratchpad notes. Each item links to what to check: the URL or doc an agent gave with <code>kb review --link</code>, the source doc, and the plan. Clear it from the keyboard. <kbd>j</kbd> and <kbd>k</kbd> move, <kbd>a</kbd> approves or accepts, <kbd>r</kbd> requests changes or sends work back, <kbd>1</kbd> to <kbd>9</kbd> pick an agent's offered option, and <kbd>Enter</kbd> opens the card. Sending work back asks why: it doesn't match the done-when, it doesn't work, you can't tell if it works, or something's missing. Copy briefing puts a summary of the board on your clipboard. Use Change order to pick which sections show and in what order, or run <code>kb inbox --order blocked,review,plans</code>.</li>
+      <li><strong>Inbox:</strong> one ranked queue of everything waiting on you: blocked cards, work an agent started on your word, plans to approve, finished work to accept, done-whens an agent changed, Next cards missing a done-when, work that's gone quiet, epics assigned to you, and milestones past their date. Each item links to what to check: the URL or doc an agent gave with <code>kb review --link</code>, the source doc, and the plan. Clear it from the keyboard. <kbd>j</kbd> and <kbd>k</kbd> move, <kbd>a</kbd> approves or accepts, <kbd>r</kbd> requests changes or sends work back, <kbd>1</kbd> to <kbd>9</kbd> pick an agent's offered option, and <kbd>Enter</kbd> opens the card. Sending work back asks why: it doesn't match the done-when, it doesn't work, you can't tell if it works, or something's missing. Copy briefing puts a summary of the board on your clipboard. Use Change order to pick which sections show and in what order, or run <code>kb inbox --order blocked,review,plans</code>.</li>
       <li><strong>Delivery:</strong> what to take up next, what each item still needs from you, and what is ready to verify.</li>
       <li><strong>Calendar:</strong> milestones across projects, and how the work feeding each one stands. Drag a milestone onto a date to move it.</li>
-      <li><strong>Scratchpad:</strong> loose notes and ideas. Agents never pick these up, and any of them can become an epic. Say "note for bento" in Claude Code or Codex, and the agent saves a short summary of the discussion here.</li>
       <li><strong>Board:</strong> the kanban columns.</li>
     </ul>
+    <p>Notes and ideas are Backlog cards for you (<code>for</code> set to your name). Agents never pick them up. Say "note for bento" in Claude Code or Codex, and the agent saves a short summary of the discussion there.</p>
+    <h3 id="reviewer">A reviewer agent</h3>
+    <p>Agents finish work faster than one person can check it. Turn on a reviewer with <code>{ "review": { "reviewer": true } }</code> in <code>bento.json</code>, then tell Claude "review bento". It runs <code>kb triage</code> to see what's waiting, and for each epic either accepts it (<code>kb accept MA12 --as reviewer --note "what it checked"</code>), sends it back, or flags it for you with <code>kb flag MA12 "what to look at" --as reviewer</code>. It flags anything public, about money, legal terms, privacy, security or production data, anything untested, and any call that's yours to make. With the reviewer on, your Inbox shows only flagged work. You accept flagged work with <code>kb accept MA12</code>, or a whole project at once with <code>kb accept --all -p my-app</code>. Only you and the reviewer can move work to Done.</p>
+    <p>Review also has a limit: once a project has 10 epics in Review, new claims there wait until it clears. Change it with <code>{ "review": { "limit": 5 } }</code>, or set 0 to turn it off.</p>
     <div class="table"><table>
       <tr><th>Column</th><th>Meaning</th><th>Who puts cards here</th></tr>
       <tr><td>Backlog</td><td>Epics nobody has committed to</td><td>Anyone</td></tr>
@@ -197,7 +200,7 @@ kb handoff MA12 MA13 --to claude --plan products/my-app/plans/implementation-sea
     <p>The Reports panel on the board links to each report's thread, filtered by project. A report job can also post a dated copy with <code>kb report post "App daily usage" report.md</code>, which keeps its history in <code>products/my-app/reports/</code> where people and agents can read it.</p>
 
     <h2 id="capture">Notes from your phone</h2>
-    <p>Notes can start away from your Mac. Run <code>kb capture setup</code> once. It makes a folder called Bento Inbox in iCloud Drive and prints the steps for two Shortcuts on your phone: one records a voice note and saves what you said, and the other takes text from the share sheet, so you can send it a ChatGPT summary after saying "note for bento" there. Each file saved to the folder becomes a Scratchpad note within a minute while the board runs, or when you run <code>kb capture</code>. The first line is the title. Put <code>#project</code> anywhere in a note to file it under that project. Imported files move to an Imported folder rather than being deleted. Nothing goes through a server: iCloud syncs the folder and Bento reads it.</p>
+    <p>Notes can start away from your Mac. Run <code>kb capture setup</code> once. It makes a folder called Bento Inbox in iCloud Drive and prints the steps for two Shortcuts on your phone: one records a voice note and saves what you said, and the other takes text from the share sheet, so you can send it a ChatGPT summary after saying "note for bento" there. Each file saved to the folder becomes a Backlog note for you within a minute while the board runs, or when you run <code>kb capture</code>. The first line is the title. Put <code>#project</code> anywhere in a note to file it under that project. Imported files move to an Imported folder rather than being deleted. Nothing goes through a server: iCloud syncs the folder and Bento reads it.</p>
 
     <h2 id="performance">How pieces performed</h2>
     <p>Each project can keep a <code>PERFORMANCE.md</code>: one section for each published piece, such as a post, an essay or an announcement, with a table of dated readings. Track one with <code>kb perf add "Launch post" --channel linkedin --url ... --published 2026-11-12 -m W2 -p writing</code>, where <code>-m</code> links it to its milestone. Log a reading with <code>kb perf log "Launch post" impressions=2503 engagements=96</code>, or take readings for many pieces at once from an export: <code>kb perf import linkedin-export.xlsx</code> reads LinkedIn's analytics file, and any CSV with a URL column works too. Add <code>--add-new</code> to start tracking posts the export lists. Readings are worth most at the same age, so <code>kb perf due</code> lists pieces that are due a reading on day 0, 1, 3, 7, 14 or 28, and <code>kb perf --metric engagements --at 7</code> compares every piece a week in.</p>
@@ -212,7 +215,7 @@ kb claim --as codex              take the best card (or: kb claim MA12 MA13 --as
 kb claim MA12 --as codex --asked "..."   take a Backlog card you asked for, in your words
 kb confirm MA12                  confirm work claimed on your word (--stop sends it back)
 kb add "title" --done-when "..."  add an epic to Backlog
-kb add "title" --to scratchpad   save a note or idea
+kb add "title" --for me --note "..."   save a note or idea for yourself
 kb plan testing "Search" --epics MA14
 kb push MA12 MA13 --to claude    hand epics over, with or without a plan
 kb wait MA12 MA13                sleep until they reach Review or get stuck
@@ -222,10 +225,13 @@ kb note MA12 "text" --as codex   add a dated note
 kb block MA12 "reason"           flag a card as stuck (kb unblock MA12 clears it)
 kb block MA12 "Which?" --option A --option B   ask with choices
 kb answer MA12 "text"            answer a blocked card; it becomes a decision (--implies MA13,MA14)
-kb decide "text" --implies MA12  record a decision (--supersedes D3 replaces one)
+kb decide "text" --implies MA12  record a decision (--supersedes D3 replaces one; an agent adds --said "your words")
 kb why MA12                      the decisions behind a card
 kb test-plan MA12                start the epic's testing plan, before you build
 kb review MA12 --as codex --tested "what ran, what passed" --note "text" --link https://preview.example.com
+kb triage                        Review epics the reviewer hasn't sorted yet
+kb accept MA12 --as reviewer --note "..."   accept unflagged work (you: kb accept --all -p my-app)
+kb flag MA12 "what to look at" --as reviewer   send an epic to your Inbox
 kb send-back MA12 "text" --reason mismatch   send Review work back (broken, unclear, missing, other)
 kb bar MA12 keep                 keep an agent's done-when change (or: undo)
 kb ship MA14                     mark a milestone reached; unfinished epics move on
