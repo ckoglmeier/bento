@@ -29,7 +29,7 @@ Bento is a kanban board and product-doc home that you and your coding agents can
 - **Delivery view:** what to take up next, what each item still needs from you, and what is ready to verify.
 - **Calendar view:** milestones across projects, and how the work feeding each one stands.
 - **Edit docs your way:** write on the board itself, or start a Codex or Claude Code thread on any doc.
-- **Scratchpad:** loose notes and ideas, any of which can become an epic.
+- **A reviewer agent** that accepts, sends back or flags finished work, so you only see what needs you. Review has a per-project limit, so agents can't finish faster than work gets checked.
 
 ## Requirements
 
@@ -66,7 +66,7 @@ The tool and your data stay separate. This repo holds only code. Your board, doc
    kb open
    ```
 
-   Later, `kb open` or telling your agent "open bento" brings the board back up. Saying "note for bento" saves a summary of the discussion to your Scratchpad.
+   Later, `kb open` or telling your agent "open bento" brings the board back up. Saying "note for bento" saves a summary of the discussion to Backlog as a note for you. "Review bento" has Claude sort what's waiting in Review.
 
 2. In that project, ask Claude Code or Codex: "Read our backlog and add the next few epics to Bento." They land in Backlog.
 3. On the board, drag the one you want first into Next.

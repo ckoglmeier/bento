@@ -28,7 +28,9 @@ import zipfile
 HERE = os.path.dirname(os.path.realpath(__file__))
 POINTER = os.path.expanduser("~/.config/bento/home")
 DEFAULT_HOME = os.path.expanduser("~/.bento")
-COLUMNS = ["Scratchpad", "Milestones", "Backlog", "Next", "Doing", "Review", "Done"]
+COLUMNS = ["Milestones", "Backlog", "Next", "Doing", "Review", "Done"]
+OLD_NOTE_COLUMNS = ("scratchpad", "desk")  # Retired: notes now go to Backlog, for the owner.
+REVIEWER = "reviewer"  # The agent that triages Review for the owner.
 KINDS = ["implementation", "testing", "release", "writing"]
 DATED_KINDS = ["milestone", "release"]  # Only these go on the calendar.
 DOC_SUFFIXES = (".md", ".markdown", ".mdx")
@@ -534,7 +536,7 @@ class Board:
         self.events.append(dict(extra, type=type, id=card.id, title=card.title, project=card.get("project")))
 
     def column(self, name):
-        name = "Scratchpad" if name.lower() == "desk" else name
+        name = "Backlog" if name.lower() in OLD_NOTE_COLUMNS else name
         for section in self.sections:
             if section.name.lower() == name.lower():
                 return section
@@ -594,9 +596,12 @@ def parse(text):
         if not fenced:
             m = H2.match(line)
             if m:
-                # "Desk" was this column's earlier name.
-                section, card = Section("Scratchpad" if m.group(1).lower() == "desk" else m.group(1)), None
-                board.sections.append(section)
+                # Scratchpad (once called Desk) was retired: its notes join Backlog.
+                name = "Backlog" if m.group(1).lower() in OLD_NOTE_COLUMNS else m.group(1)
+                existing = next((s for s in board.sections if s.name.lower() == name.lower()), None)
+                section, card = existing or Section(name), None
+                if not existing:
+                    board.sections.append(section)
                 continue
             m = H3.match(line)
             if m and section:
@@ -1278,7 +1283,7 @@ def cmd_perf(args):
 # ---- Capture inbox ----------------------------------------------------------
 # Notes that start away from this Mac, such as a voice note or a ChatGPT summary on
 # the phone, land as text files in a folder iCloud Drive syncs. Bento files each one
-# as a Scratchpad note and moves the file to Imported. Nothing leaves the machine.
+# as a Backlog note for the owner and moves the file to Imported. Nothing leaves the machine.
 
 ICLOUD = "~/Library/Mobile Documents/com~apple~CloudDocs"
 CAPTURE_NAME = "Bento Inbox"
@@ -1340,7 +1345,7 @@ def import_captures():
             card.set("captured", "%s from %s" % (today(), name))
             if body:
                 card.lines += [""] + body
-            board.column("Scratchpad").cards.append(card)
+            board.column("Backlog").cards.append(card)
             added.append(card.id)
     done = os.path.join(folder, "Imported")
     os.makedirs(done, exist_ok=True)
@@ -1381,27 +1386,28 @@ def cmd_capture(args):
         config = read_config()
         config.setdefault("capture", {})["inbox"] = folder
         write_config(config)
-        print("Notes saved to %s become Scratchpad notes.\n" % folder)
+        print("Notes saved to %s become Backlog notes for you.\n" % folder)
         print(SHORTCUT_STEPS % {"name": os.path.basename(folder.rstrip("/"))})
         return
     if not capture_dir():
         raise KbError("No capture folder yet. Run: kb capture setup")
     added = import_captures()
-    print("Filed %s in the Scratchpad." % ", ".join(added) if added else "No new notes in %s." % capture_dir())
+    print("Filed %s in Backlog." % ", ".join(added) if added else "No new notes in %s." % capture_dir())
 
 
 # ---- Picking work -----------------------------------------------------------
 
 
-def why_not_ready(board, card, who=None):
-    """Return why this card can't be picked up by `who`, or None if it can."""
+def why_not_ready(board, card, who=None, asked=False):
+    """Return why this card can't be picked up by `who`, or None if it can.
+    Needs must be Done. A need still in Review counts only when the owner asked for this work."""
     if card.get("kind") == "milestone":
         return "a milestone, not work to pick up"
     if card.get("blocked"):
         return "blocked: " + card.get("blocked")
     column_of = {c.id: s.name.lower() for s, c in board.all_cards()}
-    # Epics waiting in Review count as built: work can go on, flagged as resting on unaccepted work.
-    waiting = [n for n in card.numbers("needs") if column_of.get(n, "done") not in ("done", "review")]
+    built = ("done", "review") if asked else ("done",)
+    waiting = [n for n in card.numbers("needs") if column_of.get(n, "done") not in built]
     if waiting:
         return "waiting on " + ", ".join("%s" % n for n in waiting)
     building = [n for n in card.numbers("verifies") if column_of.get(n, "done") not in ("review", "done")]
@@ -1417,6 +1423,40 @@ def review_needs(board, card):
     """The epics this one needs that are finished but not yet accepted."""
     column_of = {c.id: s.name.lower() for s, c in board.all_cards()}
     return [n for n in card.numbers("needs") if column_of.get(n) == "review"]
+
+
+def review_setting(key, default):
+    value = read_config().get("review", {}).get(key, default)
+    return default if value is None else value
+
+
+def review_limit():
+    """How many epics a project may have in Review before new claims wait. 0 turns it off."""
+    value = review_setting("limit", 10)
+    return value if isinstance(value, int) and value >= 0 else 10
+
+
+def triaged():
+    """True when a reviewer agent sorts Review, so the owner sees only what it flags."""
+    return bool(review_setting("reviewer", False))
+
+
+def review_full(board, project):
+    """Why new work in this project has to wait for Review to clear, or None."""
+    limit = review_limit()
+    if not limit:
+        return None
+    waiting = [c for c in board.column("Review").cards if c.get("project") == project]
+    if len(waiting) < limit:
+        return None
+    return ("%s has %d epics in Review (the limit is %d). Finished work has to be checked before more starts. "
+            "Tell %s; the reviewer or %s clears it with kb triage, kb accept and kb send-back."
+            % (project or "This board", len(waiting), limit, owner(), owner()))
+
+
+def is_judge(who):
+    """The owner and the reviewer agent may accept work. Nobody else moves cards to Done."""
+    return (who or owner()).lower() in (owner().lower(), REVIEWER)
 
 
 def unaccepted_status(board, card):
@@ -1456,11 +1496,7 @@ def move_card(board, card, column, before=None, top=False):
     source, _ = board.find(card.id)
     dest = board.column(column)
     source.cards.remove(card)
-    if source.name.lower() == "scratchpad" and dest.name.lower() not in ("scratchpad", "done"):
-        # Promoted from a scratchpad note to an epic anyone can pick up.
-        card.set("kind", None)
-        card.set("for", "any")
-    if dest.name.lower() in ("scratchpad", "backlog", "next"):
+    if dest.name.lower() in ("backlog", "next"):
         card.set("claimed", None)
     index = len(dest.cards)
     if top or (before is None and dest.name.lower() == "done"):
@@ -1621,7 +1657,7 @@ def board_json(board):
         "today": today(),
         "tracking": [
             tracking(board, s, c) for s, c in board.all_cards()
-            if s.name.lower() != "scratchpad" and c.get("kind") in DATED_KINDS
+            if c.get("kind") in DATED_KINDS
         ],
         "owner": config.get("owner", "me"),
         "projects": sorted(used | set(config.get("projects", {}))),
@@ -1635,17 +1671,16 @@ def board_json(board):
 # ---- Inbox ------------------------------------------------------------------
 
 INBOX_SECTIONS = {
-    "blocked": "Blocked until you answer",
+    "blocked": "Only you can unblock these",
     "asked": "Started on your word",
     "unaccepted": "Work built on unaccepted epics",
     "plans": "Plans to approve",
-    "review": "Finished work to accept",
+    "review": "Finished work that needs your eyes",
     "changed": "Done-whens an agent changed",
     "done-when": "Next cards missing a done-when",
     "quiet": "Work that's gone quiet",
     "yours": "Epics assigned to you",
     "milestones": "Milestones past their date",
-    "scratchpad": "Scratchpad notes to promote",
 }
 DEFAULT_INBOX = list(INBOX_SECTIONS)
 # The sections that existed before the inbox remembered which ones you had seen.
@@ -1684,8 +1719,6 @@ def parse_inbox_order(keys):
 def inbox_sections_for(section, card, me):
     """Every inbox section this card could sit in. The configured order decides which one wins."""
     column = section.name.lower()
-    if column == "scratchpad":
-        return ["scratchpad"]
     if column == "done":
         return []
     if card.get("kind") in DATED_KINDS and (card.get("target") or "9999") < today():
@@ -1698,11 +1731,11 @@ def inbox_sections_for(section, card, me):
         hits.append("blocked")
     if card.get("plan") and not card.get("approved") and not blocked and column != "review":
         hits.append("plans")
-    if card.get("asked"):
+    if card.get("asked") and column == "doing":  # Only work still underway can usefully be stopped.
         hits.append("asked")
-    if column == "review":
+    if column == "review" and (card.get("flagged") or not triaged()):
         hits.append("review")
-    if card.get("builds on review") and column != "done":
+    if card.get("builds on review") and column not in ("done", "review"):
         hits.append("unaccepted")
     if card.get("done when changed"):
         hits.append("changed")
@@ -1710,7 +1743,7 @@ def inbox_sections_for(section, card, me):
         hits.append("done-when")
     if column == "doing" and not blocked and quiet_since(card):
         hits.append("quiet")
-    if (card.get("for") or "").lower() == me and column != "review":
+    if (card.get("for") or "").lower() == me and column in ("next", "doing"):
         hits.append("yours")
     return hits
 
@@ -1742,7 +1775,7 @@ def inbox(board, config=None, project=None):
     groups = {k: [] for k in order}
     plans = {}
     for section, card in board.all_cards():
-        if project and card.get("project") != project and not (section.name.lower() == "scratchpad" and not card.get("project")):
+        if project and card.get("project") != project:
             continue
         hits = [k for k in order if k in inbox_sections_for(section, card, me)]
         if "unaccepted" in hits and not unaccepted_status(board, card):
@@ -1753,7 +1786,7 @@ def inbox(board, config=None, project=None):
         reason = {
             "blocked": card.get("blocked"),
             "plans": card.get("plan"),
-            "review": card.get("claimed") and "from %s" % card.get("claimed").split(" ")[0],
+            "review": card.get("flagged") or (card.get("claimed") and "from %s" % card.get("claimed").split(" ")[0]),
             "done-when": "No done-when yet",
             "milestones": "Was due %s" % card.get("target"),
             "changed": "%s changed it. Was: %s" % (
@@ -1860,7 +1893,7 @@ def write_decisions(items):
     lines = ["# Decisions", "", "What the owner decided, oldest first. `kb why <id>` lists the ones behind an epic.", ""]
     for d in items:
         lines.append("### %s %s" % (d["id"], d["text"]))
-        for key in ("date", "by", "question", "card", "implies", "supersedes", "superseded by"):
+        for key in ("date", "by", "said", "question", "card", "implies", "supersedes", "superseded by"):
             if d["fields"].get(key):
                 lines.append("- %s: %s" % (key, d["fields"][key]))
         lines.append("")
@@ -1879,7 +1912,7 @@ def decisions_for(id):
 def decision_json(d):
     f = d["fields"]
     return {
-        "id": d["id"], "text": d["text"], "date": f.get("date"), "by": f.get("by"), "question": f.get("question"),
+        "id": d["id"], "text": d["text"], "date": f.get("date"), "by": f.get("by"), "said": f.get("said"), "question": f.get("question"),
         "card": (parse_refs(f["card"]) or [None])[0] if f.get("card") else None, "implies": parse_refs(f.get("implies", "")),
         "supersedes": f.get("supersedes"), "superseded_by": f.get("superseded by"),
     }
@@ -1900,7 +1933,18 @@ def mentioned_cards(board, text):
     return found
 
 
-def record_decision(board, text, who, card=None, question=None, implies=(), supersedes=None):
+def owners_words(who, said):
+    """An agent records a decision only with the owner's own words, quoted. Returns them, or None for the owner."""
+    if (who or owner()).lower() == owner().lower():
+        return None
+    said = one_line(said or "")
+    if not said:
+        raise KbError("Decisions are %s's. Quote what %s said: --said \"...\". "
+                      "Your own choices go in a card note (kb note)." % (owner(), owner()))
+    return said
+
+
+def record_decision(board, text, who, card=None, question=None, implies=(), supersedes=None, said=None):
     """Save a decision, tell every card it touches, and retire the one it replaces. Call inside locked()."""
     text = one_line(text)
     if not text:
@@ -1918,6 +1962,8 @@ def record_decision(board, text, who, card=None, question=None, implies=(), supe
             raise KbError("%s was already replaced by %s." % (supersedes, old["fields"]["superseded by"]))
     new_id = "D%d" % (max([int(d["id"][1:]) for d in items] + [0]) + 1)
     fields = {"date": today(), "by": who}
+    if said:
+        fields["said"] = said
     if question:
         fields["question"] = one_line(question)
     if card:
@@ -1943,7 +1989,7 @@ def record_decision(board, text, who, card=None, question=None, implies=(), supe
     return new_id
 
 
-def answer_card(board, card, text, who, implies=(), supersedes=None):
+def answer_card(board, card, text, who, implies=(), supersedes=None, said=None):
     """Answer a blocked card. A real answer becomes a decision; #numbers in it count as cards it affects."""
     if not card.get("blocked"):
         raise KbError("%s isn't blocked." % card.id)
@@ -1952,7 +1998,7 @@ def answer_card(board, card, text, who, implies=(), supersedes=None):
     decision = None
     if text:
         implies = list(implies) + [n for n in mentioned_cards(board, text) if n != card.id]
-        decision = record_decision(board, text, who, card, question, implies, supersedes)
+        decision = record_decision(board, text, who, card, question, implies, supersedes, said)
         card.note("answered (%s): %s" % (decision, text), who)
     else:
         card.note("unblocked", who)
@@ -2122,7 +2168,7 @@ def health(board, project=None, events=None):
 
     for section, card in board.all_cards():
         column = section.name.lower()
-        if column in ("scratchpad", "done") or (project and card.get("project") != project):
+        if column == "done" or (project and card.get("project") != project):
             continue
         holder = (card.get("claimed") or "").split(" ")[0] or None
         blocked = card.get("blocked")
@@ -2138,8 +2184,13 @@ def health(board, project=None, events=None):
                 "Post a note on what's happening, or release it (kb move %s next)" % card.id, holder or "any")
         if column == "review":
             since = event_date(events, card.id, lambda e: e.get("type") == "moved" and e.get("to", "").lower() == "review") or last_update(card)
-            if since and days_ago(since) >= review_days:
-                add(card, "Waiting in Review", since, "Accept it or send it back", me)
+            if card.get("flagged"):
+                add(card, "Flagged for you: " + card.get("flagged"), since, "Look, then kb accept %s or kb send-back %s" % (card.id, card.id), me)
+            elif since and days_ago(since) >= review_days:
+                if triaged():
+                    add(card, "Not triaged yet", since, "Accept, flag or send it back (kb triage)", REVIEWER)
+                else:
+                    add(card, "Waiting in Review", since, "Accept it or send it back", me)
         if card.get("done when changed"):
             add(card, "Done-when changed by %s" % card.get("done when changed"), card.get("done when changed").split(" ")[-1],
                 "Keep the new done-when or put the old one back", me)
@@ -2181,6 +2232,13 @@ def redact(text):
     return text
 
 
+DIGEST_LIMIT = 5  # Items per section, so the briefing stays short.
+
+
+def clip(line, width=180):
+    return line if len(line) <= width else line[:width - 3].rstrip() + "..."
+
+
 def digest(board, project=None):
     """A short Markdown briefing of the board, for you or a chat assistant. Secrets are taken out."""
     config = read_config()
@@ -2192,19 +2250,25 @@ def digest(board, project=None):
 
     items = inbox(board, config, project)
     out.append("## Waiting on %s (%d)" % (me, len(items)))
+    review = [c for c in board.column("Review").cards if keep(c)]
+    if triaged() and review:
+        flagged = sum(1 for c in review if c.get("flagged"))
+        out.append("Review: %d flagged for %s, %d with the reviewer." % (flagged, me, len(review) - flagged))
     for key in inbox_order(config):
         group = [i for i in items if i["section"] == key]
         if group:
             out.append("")
             out.append("%s:" % INBOX_SECTIONS[key])
-            for i in group:
+            for i in group[:DIGEST_LIMIT]:
                 line = "- %s %s" % (" ".join("%s" % n for n in i["ids"]), i["title"])
                 line += " [%s]" % i["project"] if i["project"] and not project else ""
                 if i["why"]:
                     line += ": " + i["why"]
                 if i["options"]:
                     line += " (options: %s)" % "; ".join(i["options"])
-                out.append(line)
+                out.append(clip(line))
+            if len(group) > DIGEST_LIMIT:
+                out.append("- and %d more (kb inbox --all)" % (len(group) - DIGEST_LIMIT))
     if not items:
         out.append("Nothing.")
 
@@ -2225,7 +2289,7 @@ def digest(board, project=None):
         if not cards:
             out.append("Nothing.")
 
-    column("Doing", "In progress")
+    column("Doing", "In progress", 10)
     column("Next", "Up next", 5)
     rows = [r for r in tracking_rows(board, project) if r["status"] != "reached"]
     if rows:
@@ -2234,18 +2298,21 @@ def digest(board, project=None):
             out.append("- %s %s %s%s: %s, %d of %d done%s" % (
                 r["target"] or "no date", r["id"], r["title"], " [%s]" % r["project"] if r["project"] and not project else "",
                 r["status"], r["done"], r["total"], ". " + r["reason"] if r["reason"] else ""))
-    stuck = health(board, project, events)
+    stuck = [r for r in health(board, project, events) if r["who"] != me]  # The owner's own items are listed above.
     if stuck:
-        out.extend(["", "## Stuck"])
-        for r in stuck:
+        out.extend(["", "## Stuck on others (%d)" % len(stuck)])
+        for r in stuck[:DIGEST_LIMIT]:
             label = "%s %s" % (r["id"], r["title"]) if r["id"] else r["title"]
-            out.append("- %s: %s. Next: %s (%s)" % (label, r["problem"], r["next"], r["who"]))
+            out.append(clip("- %s: %s. Next: %s (%s)" % (label, r["problem"], r["next"], r["who"])))
+        if len(stuck) > DIGEST_LIMIT:
+            out.append("- and %d more (kb health)" % (len(stuck) - DIGEST_LIMIT))
     on_board = {c.id for _, c in board.all_cards() if keep(c)}
     recent = [d for d in reversed(read_decisions()) if d["fields"].get("date", "") >= (datetime.date.today() - datetime.timedelta(days=14)).isoformat()
-              and (not project or set(decision_cards(d)) & on_board)]
+              and (not project or set(decision_cards(d)) & on_board)
+              and (d["fields"].get("by", "").lower() == me.lower() or d["fields"].get("said"))]
     if recent:
         out.extend(["", "## Recent decisions"])
-        for d in recent[:8]:
+        for d in recent[:DIGEST_LIMIT]:
             cards = ", ".join("%s" % n for n in decision_cards(d))
             gone = " (replaced by %s)" % d["fields"]["superseded by"] if d["fields"].get("superseded by") else ""
             out.append("- %s %s: %s%s%s" % (d["id"], d["fields"].get("date", ""), d["text"], " (%s)" % cards if cards else "", gone))
@@ -2408,7 +2475,7 @@ def cmd_inbox(args):
         if not group:
             continue
         print("%s (%d)" % (INBOX_SECTIONS[key], len(group)))
-        for item in group:
+        for item in (group if args.all else group[:DIGEST_LIMIT]):
             ids = ", ".join("%s" % n for n in item["ids"])
             line = "  %s %s" % (ids, item["title"])
             if item["project"]:
@@ -2418,6 +2485,8 @@ def cmd_inbox(args):
             print(line)
             if item.get("tested"):
                 print("    %s: %s" % ("Tested" if item["tested"]["ok"] else "NOT TESTED", item["tested"]["text"]))
+        if not args.all and len(group) > DIGEST_LIMIT:
+            print("  ... %d more (--all)" % (len(group) - DIGEST_LIMIT))
         print()
 
 
@@ -2482,7 +2551,7 @@ def cmd_claim(args):
                     )
                 if column not in ("next", "backlog"):
                     raise KbError("%s is in %s, not Next, so it can't be claimed." % (card.id, section.name))
-                reason = why_not_ready(board, card, who)
+                reason = why_not_ready(board, card, who, asked=bool(asked))
                 if reason:
                     raise KbError("%s can't be claimed: %s." % (card.id, reason))
                 cards.append(card)
@@ -2491,6 +2560,10 @@ def cmd_claim(args):
             if not card:
                 raise KbError("Nothing in Next can be picked up by %s. Run: kb next --as %s" % (who, who))
             cards = [card]
+        for project in dict.fromkeys(c.get("project") for c in cards):
+            full = review_full(board, project)
+            if full:
+                raise KbError(full)
         for card in cards:
             early = review_needs(board, card)
             if early:
@@ -2527,7 +2600,7 @@ def cmd_add(args):
         check_dated(args.kind)
     with locked() as board:
         card = Card(board.next_id(project), one_line(args.title))
-        capture = (args.to or "").lower() in ("scratchpad", "desk")
+        capture = (args.to or "").lower() in OLD_NOTE_COLUMNS
         card.set("for", args.for_who or (owner() if capture else "any"))
         set_kind(card, args.kind)
         card.set("project", project)
@@ -2543,7 +2616,7 @@ def cmd_add(args):
         card.set("done when", args.done_when)
         if args.note:
             card.note(args.note, args.who)
-        column = board.column(args.to or ("Milestones" if args.kind == "milestone" else "Backlog"))
+        column = board.column("Backlog" if capture else args.to or ("Milestones" if args.kind == "milestone" else "Backlog"))
         if args.top:
             column.cards.insert(0, card)
         else:
@@ -2822,6 +2895,11 @@ def cmd_handoff(args):
 
 
 def cmd_move(args):
+    if args.column.lower() == "done" and not is_judge(args.who):
+        raise KbError("Only %s or the reviewer moves work to Done. Finish into Review: kb review %s --as %s"
+                      % (owner(), args.id, args.who))
+    if args.column.lower() in OLD_NOTE_COLUMNS:
+        raise KbError("The Scratchpad is gone. Notes for %s live in Backlog: kb set %s for %s" % (owner(), args.id, owner()))
     with locked() as board:
         _, card = board.find(args.id)
         move_card(board, card, args.column, top=args.top)
@@ -2862,6 +2940,102 @@ def cmd_review(args):
             card.set("link", args.link)
         move_card(board, card, "Review")
     print("%s is in Review." % args.id)
+
+
+def review_cards(board, ids, project, every):
+    if ids and every:
+        raise KbError("Name epics or pass --all, not both.")
+    if every:
+        cards = [c for c in board.column("Review").cards if not project or c.get("project") == project]
+        if not cards:
+            raise KbError("Nothing in Review%s." % (" for " + project if project else ""))
+        return cards
+    if not ids:
+        raise KbError("Name the epics, or pass --all with --project.")
+    cards = []
+    for id in ids:
+        section, card = board.find(id)
+        if section.name.lower() != "review":
+            raise KbError("%s is in %s, not Review." % (card.id, section.name))
+        cards.append(card)
+    return cards
+
+
+def cmd_accept(args):
+    who = (args.who or owner()).lower()
+    if not is_judge(who):
+        raise KbError("Only %s or the reviewer accepts work. Finish into Review instead." % owner())
+    if args.all and who != owner().lower():
+        raise KbError("Only %s accepts a whole column at once. The reviewer accepts epics one by one." % owner())
+    with locked() as board:
+        cards = review_cards(board, args.ids, args.project, args.all)
+        if who == REVIEWER:
+            flagged = [c.id for c in cards if c.get("flagged")]
+            if flagged:
+                raise KbError("%s %s flagged for %s, so only %s accepts %s." % (
+                    ", ".join(flagged), "is" if len(flagged) == 1 else "are", owner(), owner(), "it" if len(flagged) == 1 else "them"))
+            if not one_line(args.note or ""):
+                raise KbError("Say what you checked: kb accept <id> --as reviewer --note \"...\"")
+        for card in cards:
+            card.note("accepted%s" % (": " + one_line(args.note) if args.note else ""), who)
+            card.set("flagged", None)
+            if card.get("blocked"):  # Accepted work isn't stuck; a leftover block would mislead later readers.
+                card.note("cleared block on acceptance: %s" % card.get("blocked"), who)
+                card.set("blocked", None)
+                card.set("options", None)
+            move_card(board, card, "Done")
+            board.log(card, "accepted")
+    print("Accepted %s." % ", ".join(c.id for c in cards))
+
+
+def cmd_flag(args):
+    who = (args.who or owner()).lower()
+    with locked() as board:
+        section, card = board.find(args.id)
+        if section.name.lower() != "review":
+            raise KbError("%s is in %s. Flag work in Review." % (card.id, section.name))
+        reason = one_line(args.reason)
+        if not reason:
+            raise KbError("Say what %s needs to look at." % owner())
+        card.set("flagged", reason)
+        card.note("flagged for %s: %s" % (owner(), reason), who)
+        board.log(card, "flagged")
+    print("%s is flagged for %s." % (args.id, owner()))
+
+
+def triage_item(card):
+    notes = card_notes(card)
+    tested = [n[2] for n in notes if n[2].startswith(("tested:", "not tested:"))]
+    return {
+        "id": card.id, "title": card.title, "project": card.get("project"), "kind": card.get("kind") or "implementation",
+        "claimed": card.get("claimed"), "done_when": card.get("done when"), "link": card.get("link"),
+        "plan": card.get("plan"), "test_plan": test_plan(card), "tested": tested[-1] if tested else None,
+        "asked": card.get("asked"), "builds_on_review": card.get("builds on review"),
+        "done_when_changed": card.get("done when changed"), "blocked": card.get("blocked"),
+        "last_notes": ["%s %s: %s" % (d, a or "", t) for d, a, t in notes[-4:]],
+    }
+
+
+def cmd_triage(args):
+    board = load()
+    cards = [c for c in board.column("Review").cards
+             if not c.get("flagged") and (not args.project or c.get("project") == args.project)]
+    if args.limit:
+        cards = cards[:args.limit]
+    items = [triage_item(c) for c in cards]
+    if args.json:
+        print(json.dumps(items, indent=2))
+        return
+    if not items:
+        print("Nothing in Review is waiting for triage.")
+        return
+    print("%d in Review not yet triaged. For each: kb accept, kb flag or kb send-back (--as reviewer).\n" % len(items))
+    for i in items:
+        print("%s %s  [%s] %s" % (i["id"], i["title"], i["project"], i["kind"]))
+        for key in ("done_when", "tested", "link", "plan", "test_plan", "asked", "builds_on_review", "done_when_changed"):
+            if i[key]:
+                print("    %s: %s" % (key.replace("_", " "), i[key]))
+        print()
 
 
 def cmd_test_plan(args):
@@ -2961,14 +3135,16 @@ def cmd_answer(args):
         options = card_options(card)
         if text and text.isdigit() and options and 1 <= int(text) <= len(options):
             text = options[int(text) - 1]
-        decision = answer_card(board, card, text, who, parse_ids(args.implies), args.supersedes)
+        said = owners_words(who, args.said) if text else None
+        decision = answer_card(board, card, text, who, parse_ids(args.implies), args.supersedes, said)
     print("Answered %s%s." % (args.id, " and recorded %s" % decision if decision else ""))
 
 
 def cmd_decide(args):
     who = (args.who or owner()).lower()
     with locked() as board:
-        decision = record_decision(board, args.text, who, None, None, parse_ids(args.implies), args.supersedes)
+        said = owners_words(who, args.said)
+        decision = record_decision(board, args.text, who, None, None, parse_ids(args.implies), args.supersedes, said)
     print("Recorded %s." % decision)
 
 
@@ -2976,6 +3152,8 @@ def print_decision(d):
     f = d["fields"]
     cards = ", ".join("%s" % n for n in decision_cards(d))
     print("%s %s %s: %s%s" % (d["id"], f.get("date", ""), f.get("by", ""), d["text"], "  (%s)" % cards if cards else ""))
+    if f.get("said"):
+        print("    %s said: %s" % (owner(), f["said"]))
     if f.get("question"):
         print("    Asked: %s" % f["question"])
     if f.get("supersedes"):
@@ -3247,7 +3425,8 @@ def agent_block(name):
         "",
         "- When %s asks what's next, run `kb next --as %s` and answer from it. That only reads; don't claim anything unless asked to do the work." % (owner(), name),
         "- When %s says \"open bento\", run `kb open`. It opens the board in the browser." % owner(),
-        "- When %s says \"note for bento\", save the discussion as a Scratchpad note: `kb add \"<short title>\" --to scratchpad --as %s --note \"<a few sentences: what was decided, open questions, next steps>\"`. Use only what was said, and don't start any work from it." % (owner(), name),
+        "- When %s says \"note for bento\", save the discussion as a Backlog note for them: `kb add \"<short title>\" --for %s --as %s --note \"<a few sentences: what was decided, open questions, next steps>\"`. Use only what was said, and don't start any work from it." % (owner(), owner(), name),
+        "- When %s says \"review bento\", act as the reviewer: run `kb triage` and, for each epic, accept, flag or send it back `--as reviewer`, following the reviewer section of `kb rules`. Never review work you built in this session." % owner(),
         "- Before you change the board or write a plan, run `kb rules` and follow them.",
         "- Product docs live in `%s/products/`, not in the project repo. Run `kb docs` to find them." % home_dir(),
         BLOCK_END,
@@ -3692,6 +3871,7 @@ def build_parser():
     p.add_argument("--project", "-p", help="show one project")
     p.add_argument("--order", help="set the sections and their order, such as blocked,review,plans")
     p.add_argument("--reset", action="store_true", help="go back to the default order")
+    p.add_argument("--all", action="store_true", help="every item, not the first few per section")
     p.add_argument("--json", action="store_true", help="output JSON")
     p.set_defaults(func=cmd_inbox)
 
@@ -3772,6 +3952,24 @@ def build_parser():
     p.add_argument("--untested", metavar="WHY", help="hand it over without testing, and say why (the owner sees it)")
     p.set_defaults(func=cmd_review)
 
+    p = sub.add_parser("triage", help="Review epics the reviewer hasn't sorted yet, with what it needs to judge them")
+    p.add_argument("--project", "-p", help="one project")
+    p.add_argument("--limit", type=int, help="only the first this many")
+    p.add_argument("--json", action="store_true", help="output JSON")
+    p.set_defaults(func=cmd_triage)
+
+    p = sub.add_parser("accept", parents=[who], help="accept work in Review: the owner, or the reviewer for unflagged epics")
+    p.add_argument("ids", type=ref_arg, nargs="*")
+    p.add_argument("--project", "-p", help="with --all: one project")
+    p.add_argument("--all", action="store_true", help="owner only: accept everything in Review (for --project)")
+    p.add_argument("--note", help="what you checked")
+    p.set_defaults(func=cmd_accept)
+
+    p = sub.add_parser("flag", parents=[who], help="mark an epic in Review as needing the owner's own eyes, and why")
+    p.add_argument("id", type=ref_arg)
+    p.add_argument("reason", help="what the owner needs to look at or decide")
+    p.set_defaults(func=cmd_flag)
+
     p = sub.add_parser("test-plan", help="start an epic's testing plan, in its plan doc or a doc of its own")
     p.add_argument("id", type=ref_arg)
     p.set_defaults(func=cmd_test_plan)
@@ -3805,12 +4003,14 @@ def build_parser():
     p = sub.add_parser("answer", parents=[who], help="answer a blocked card; the answer is recorded as a decision")
     p.add_argument("id", type=ref_arg)
     p.add_argument("text", nargs="?", default="", help="the answer, or an option's number")
+    p.add_argument("--said", metavar="WORDS", help="an agent answering for the owner quotes them")
     p.add_argument("--implies", help="other cards this decision affects, such as 13,14")
     p.add_argument("--supersedes", help="the decision this replaces, such as D3")
     p.set_defaults(func=cmd_answer)
 
     p = sub.add_parser("decide", parents=[who], help="record a decision the owner made")
     p.add_argument("text")
+    p.add_argument("--said", metavar="WORDS", help="an agent recording it quotes the owner's words")
     p.add_argument("--implies", help="cards it affects, such as 13,14")
     p.add_argument("--supersedes", help="the decision this replaces, such as D3")
     p.set_defaults(func=cmd_decide)

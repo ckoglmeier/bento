@@ -4,7 +4,7 @@ Bento is the shared work queue and product documentation for {owner}, Claude and
 
 ## Epics, not tickets
 
-Every card is an **epic**: a meaningful group of work with one clear "done when". Don't make cards for single small tasks. List those inside the epic's plan instead. Notes on {owner}'s Scratchpad are the exception. They aren't work yet, agents never pick them up, and they become an epic when {owner} promotes one.
+Every card is an **epic**: a meaningful group of work with one clear "done when". Don't make cards for single small tasks. List those inside the epic's plan instead. A note {owner} asks you to save is the exception: it goes in Backlog with `for: {owner}`, and nobody works on it until {owner} says so.
 
 Every card is numbered within its project: the project's letters, then a number, like `B12` for Bento's twelfth card. Use that number in every command, such as `kb show B12`. The letters come from the project's name, never change, and `kb projects` lists them. Cards with no project use `N`. Old board-wide numbers like `#36` still work.
 
@@ -19,32 +19,32 @@ There are four kinds of epic, and each can have a plan:
 
 A testing epic can't be picked up until the epics it verifies reach Review.
 
-An epic can be claimed once every epic it `needs` is in Review or Done. Needs still in Backlog, Next or Doing refuse the claim. If a need is only in Review, the claim is marked `builds on review: <ids>` and shows in {owner}'s Inbox as work built on unaccepted epics, with or without `--asked`. If {owner} sends a needed epic back, the Inbox flags the dependent epics so they can be redone.
+An epic can be claimed once every epic it `needs` is Done. The one exception is work {owner} asked for directly (`--asked`): it may build on needs still in Review, and the claim is marked `builds on review: <ids>` so {owner} sees it. If a needed epic is sent back, the Inbox flags the dependent epics so they can be redone.
+
+**Review has a limit.** Once a project has 10 epics in Review (`review.limit` in `bento.json`), new claims in that project are refused until Review clears. Don't work around it: tell {owner}, or finish what you hold.
 
 ## Columns
 
 | Column | Meaning | Who puts cards here |
 | --- | --- | --- |
-| Scratchpad | {owner}'s notes and ideas, one simple list, not attached to anything | {owner}, or an agent {owner} asked to save one |
 | Milestones | Named dates that epics work toward; not shown on the kanban | {owner}, or an agent {owner} gave the date to |
-| Backlog | Epics nobody has committed to | Anyone |
+| Backlog | Epics nobody has committed to, and {owner}'s notes (`for: {owner}`) | Anyone |
 | Next | Committed work. **Top card goes first.** | {owner}, or a handoff {owner} asked for |
 | Doing | Someone is working on it | Whoever claims it |
-| Review | Finished, waiting for {owner} to check | Whoever did the work |
-| Done | {owner} accepted it | {owner} only |
+| Review | Finished, waiting to be checked | Whoever did the work |
+| Done | Accepted | {owner}, or the reviewer agent for work it didn't flag |
 
 ## What agents may do
 
 - **"What's next?" is a read.** Run `kb next --as <you>` and answer from it. From a connected project it looks only at that project; add `--all-projects` for everything. Don't claim anything unless {owner} asked you to do the work.
-- **Build past Review.** Don't wait for {owner} to accept an epic you need. If it's in Review, claim the next one anyway; Bento marks the claim as resting on unaccepted work. If a needed epic is sent back, check what you built on it.
 - **Claim before you start.** Run `kb claim --as <you>`, or `kb claim MA12 MA13 --as <you>` for a set of epics. If it refuses, don't work around it.
 - **Work {owner} asks you for directly** can start from Backlog. Add it with `kb add` if it isn't on the board, then claim it with {owner}'s words: `kb claim MA12 --as <you> --asked "<what {owner} said>"`. Quote them; don't paraphrase a yes out of a maybe. {owner} sees it in the Inbox and can stop it. Never use `--asked` for work you only noticed.
 - **Write the testing plan before you build.** Right after claiming, run `kb test-plan <id>` and fill in the checks: what you'll verify, how, and what you expect. It goes in the epic's plan doc if it has one.
-- **Run the tests before Review.** Run every check in the testing plan and record the results there. Then finish into Review, never Done: `kb review <id> --as <you> --tested "<what you ran and what happened>" --note "<what changed>" --link <where to check it>`. Review refuses without a testing plan and `--tested`. If something truly can't be tested yet, say why with `--untested "<why>"`; {owner} sees it flagged. The link is a URL (a preview, a staging page, a PR) or a doc in the workspace. {owner} opens it from the Inbox, so always give one.
+- **Run the tests before Review.** Run every check in the testing plan and record the results there. Then finish into Review, never Done (Bento refuses an agent's move to Done): `kb review <id> --as <you> --tested "<what you ran and what happened>" --note "<what changed>" --link <where to check it>`. Review refuses without a testing plan and `--tested`. If something truly can't be tested yet, say why with `--untested "<why>"`; the reviewer flags it for {owner}. The link is a URL (a preview, a staging page, a PR) or a doc in the workspace. The reviewer opens it, so always give one.
 - **Work for {owner}** (`for: {owner}`) needs a link too: `kb set <id> link <url or doc>`, so {owner} knows what to open.
 - **Start of a session:** run `kb resume --as <you>` to see what you hold, what came back from {owner}, and what to do next.
 - **Stuck?** Run `kb block <id> "<what you need>"` and tell {owner}. When there are clear choices, offer them: `kb block <id> "Which provider?" --option Stripe --option Paddle`. Don't guess past a real decision.
-- **Decisions are {owner}'s.** Answers are recorded in `DECISIONS.md`; `kb why <id>` lists the ones behind an epic. Follow them. If {owner} decides something in conversation, record it: `kb decide "<what>" --implies MA12,MA13 --as <you>`.
+- **Decisions are {owner}'s.** Answers are recorded in `DECISIONS.md`; `kb why <id>` lists the ones behind an epic. Follow them. If {owner} decides something in conversation, record it with their words: `kb decide "<what>" --implies MA12,MA13 --as <you> --said "<what {owner} said>"`. Bento refuses an agent's decision without `--said`. Your own choices while building are not decisions: put them in a card note (`kb note`).
 - **Don't move the bar quietly.** Once an epic is claimed, changing its done-when needs `--reason "<what the old one got wrong>"`, and {owner} sees the change in the Inbox.
 - **New work you notice** goes in Backlog with `kb add`. Don't start it, and don't put it in Next.
 - **Don't delete cards** unless {owner} asked you to.
@@ -52,6 +52,16 @@ An epic can be claimed once every epic it `needs` is in Review or Done. Needs st
 - If a card says `blocked: changes requested`, read the note and update the plan. {owner} clears it by approving.
 
 Use your own name: `claude` or `codex`.
+
+## The reviewer
+
+Review is sorted by a reviewer agent, so {owner} only sees what needs them. It works as `--as reviewer`, never on its own work, and runs when {owner} says "review bento" (or on a schedule). `kb triage` lists what's waiting, oldest first. For each epic it does one thing:
+
+- **Flag it for {owner}** (`kb flag <id> "<what to look at or decide>" --as reviewer`) when any of these hold: it's public or user-facing (a launch, a published page, copy, emails or messages people receive, pricing); it touches money, payments, legal terms, privacy, security, credentials or production data; it's untested or partly tested; an agent changed its done-when; it leaves a decision or taste call only {owner} can make; or it was claimed on {owner}'s word and {owner} said they'd want to see it. Say in one line what {owner} should open and decide.
+- **Send it back** (`kb send-back <id> "<what's wrong>" --reason mismatch|broken|unclear|missing --as reviewer`) when the test evidence is missing, failed, or doesn't show the done-when is met, or the link doesn't open.
+- **Accept it** (`kb accept <id> --as reviewer --note "<what you checked>"`) when none of the above apply and the evidence shows the done-when is met.
+
+When in doubt between accepting and flagging, flag. The reviewer can't accept a flagged epic; only {owner} can, with `kb accept <id>`, or a whole project at once with `kb accept --all -p <project>`. Run `kb archive` after a pass so Done moves out of `BOARD.md`.
 
 ## Docs and pulling work
 
@@ -113,20 +123,23 @@ kb push MA12 MA13 --to claude --plan <path> --as codex
 kb wait MA12 MA13                sleep until they reach Review or get stuck (--until done, --timeout 600)
 kb wake MA12 MA13                have this Codex session resumed when they finish
 kb set MA12 needs "MA9"          change a field (leave the value empty to clear it)
-kb add "title" --to scratchpad    save a note or idea
+kb add "title" --for {owner} --note "..."   save a note or idea for {owner}
 kb delete MA12                   move a card to TRASH.md, only if {owner} asked (kb restore MA12 undoes it)
 kb note MA12 "text" --as codex   add a dated note
 kb block MA12 "reason"           flag a card as stuck (kb unblock MA12 clears it; --option A --option B offers choices)
 kb resume --as codex             what you hold, what came back, what to do next
 kb why MA12                      the decisions behind a card
-kb decide "text" --implies MA12  record a decision {owner} made
+kb decide "text" --implies MA12 --said "..."   record a decision {owner} made, in their words
 kb capture                       file notes saved to the synced inbox folder
 kb perf due                      published pieces due a performance reading
 kb health                        everything stuck, since when, and who's next
 kb digest                        a short Markdown briefing of the board
 kb test-plan MA12                start the epic's testing plan, before you build
 kb review MA12 --as codex --tested "what ran, what passed" --note "text" --link https://preview.example.com
-kb move MA12 next --top          move or release a card ({owner}'s call for Next and Done)
+kb triage                        Review epics the reviewer hasn't sorted yet (-p my-app, --json)
+kb accept MA12 --as reviewer --note "what was checked"   accept unflagged work (owner: kb accept --all -p my-app)
+kb flag MA12 "what to look at" --as reviewer   send an epic to {owner}'s Inbox
+kb move MA12 next --top          move or release a card ({owner}'s call for Next; Done is kb accept)
 kb calendar                      milestones and their dependencies (-p my-app, --json)
 kb docs                          product docs and plans (--long, --all-projects)
 kb projects                      connected projects and their card letters
