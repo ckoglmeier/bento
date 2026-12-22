@@ -754,7 +754,8 @@ check "csv import" "$("$KB" perf import "$T/sub.csv" --add-new --date 2026-11-09
 check "csv keeps its metrics" "$("$KB" perf -p pm --metric opens --at 7)" "500"
 check "csv needs a url column" "$(printf 'a,b\n1,2\n' > "$T/bad.csv"; "$KB" perf import "$T/bad.csv" -p pm 2>&1)" "No URL column"
 # A reading is due only near a checkpoint. Keep this fixture in the day 7 window.
-"$KB" perf add "Checkpoint sample" --published "$(date -v-7d +%F)" -p pm >/dev/null
+CHECKPOINT_DATE=$(python3 -c 'from datetime import date, timedelta; print(date.today() - timedelta(days=7))')
+"$KB" perf add "Checkpoint sample" --published "$CHECKPOINT_DATE" -p pm >/dev/null
 check "due lists missing checkpoints" "$("$KB" perf due -p pm)" "Checkpoint sample  day 7 reading due"
 
 # Every command is in the docs.

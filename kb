@@ -3262,8 +3262,8 @@ def cross_record(args, initial, reply, model, cost):
 @contextlib.contextmanager
 def cross_lock(card_id):
     # One foreground call per card. Never lock the board across a provider call.
-    key = hashlib.sha256((home_dir() + ":" + card_id).encode()).hexdigest()
-    path = os.path.join(tempfile.gettempdir(), "bento-cross-" + key + ".lock")
+    key = hashlib.sha256(card_id.encode()).hexdigest()
+    path = os.path.join(home_dir(), ".kb-cross-" + key + ".lock")
     fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
         try:

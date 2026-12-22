@@ -77,6 +77,7 @@ class CrossReview(unittest.TestCase):
 
     def check_cleanup(self):
         self.assertFalse(list(self.root.glob("bento-cross-*"))+list(self.root.glob("bento-review-*")))
+        self.assertFalse(list(self.home.glob(".kb-cross-*.lock")))
         for call in self.calls():
             self.assertFalse(Path(call[4]).exists())
 
@@ -228,6 +229,21 @@ class CrossReview(unittest.TestCase):
         self.assertEqual([d["text"] for d in cards[one]["decisions"]],["Most recent","Both cards"])
         self.assertEqual(cards[other]["decisions"],[])
 
+    def test_moved_card_displays_decisions_recorded_under_its_old_id(self):
+        old=self.new()
+        self.kb("decide","Keep the checkpoint","--implies",old,"--as","sam")
+        path=self.home/"DECISIONS.md"
+        original=path.read_text()
+        self.kb("set",old,"project","other","--as","sam")
+        # Simulate an older decision imported after renumbering.
+        path.write_text(original)
+        shown=self.read(old)
+        self.assertNotEqual(old,shown["id"])
+        board=json.loads(self.kb("list","--json"))
+        card=next(c for col in board["columns"] for c in col["cards"] if c["id"]==shown["id"])
+        self.assertEqual(card["decisions"],shown["decisions"])
+        self.assertEqual(card["decisions"][0]["text"],"Keep the checkpoint")
+
     def test_wrong_review_and_incomplete_inputs(self):
         c=self.new()
         for flags in (["--by","codex"],["--as","claude"],["--file","../other"],
@@ -280,6 +296,9 @@ class CrossReview(unittest.TestCase):
         self.scenario(sleep=1)
         cmd=self.approve(c)
         with self.running(cmd) as p:
+            locks=list(self.home.glob(".kb-cross-*.lock"))
+            self.assertEqual(len(locks),1)
+            self.assertEqual(locks[0].stat().st_mode & 0o777,0o600)
             self.assertIn("running",self.kb(*cmd,rc=1))
             self.kb("note",c,"Stop for a change","--as","sam")
             self.assertIn("card changed",p.communicate(timeout=5)[1])
