@@ -3019,7 +3019,8 @@ def cross_diff(root, base, project, approval):
     if re.search(r"^:(?:120000|160000)|^:\d+ (?:120000|160000)", diff("--raw"), re.M):
         raise KbError("Review symlinks and submodules separately.")
     patch = diff("--unified=5")
-    if not patch or "Binary files " in patch or len(patch) > CROSS_LIMIT:
+    if (not patch or len(patch) > CROSS_LIMIT or "\0" in patch
+            or any(row.startswith("-\t-\t") for row in diff("--numstat", "-z").split("\0"))):
         raise KbError("Choose a smaller text-only change or request advice with --file.")
     return {"base": before, "commit": after, "diff": patch}
 

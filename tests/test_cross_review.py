@@ -327,6 +327,18 @@ class CrossReview(unittest.TestCase):
         events=[json.loads(line) for line in (self.home/"EVENTS.log").read_text().splitlines()]
         self.assertEqual([e['to'] for e in events if e['id']==c and 'to' in e and e['to'] in ("Review","Done")],["Done"])
 
+    def test_binary_detection_uses_git_metadata(self):
+        c=self.new()
+        path=self.repo/"app.py"
+        path.write_text("# Binary files are ignored.\nvalue=2\n")
+        self.git("commit","-qam","text describing binaries")
+        cmd=["cross-review",c,"--as","codex","--base",self.base,"--tested","Passed.","--preview"]
+        self.assertIn("Binary files are ignored",self.kb(*cmd))
+        path.write_bytes(b"binary\0fixture")
+        self.git("commit","-qam","binary input")
+        self.assertIn("text-only",self.kb(*cmd,rc=1))
+        self.assertFalse(self.calls())
+
     def test_stale_commit_and_wrong_checkout(self):
         c=self.new()
         cmd=self.approve(c)
