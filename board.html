@@ -157,6 +157,12 @@
   .project { font-weight: 600; }
   .tag { padding: 0 5px; border: 1px solid currentColor; border-radius: 4px; font-size: 11px; }
   .tag.approved { color: var(--accent); }
+  .tag.concern { color: var(--warn); }
+  .cross-report { margin: 0 0 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--col); font-size: 13px; overflow-wrap: anywhere; }
+  .cross-report summary { cursor: pointer; padding: 10px 12px; font-weight: 600; }
+  .cross-report p { margin: 0 13px 10px; line-height: 1.45; }
+  .cross-report ol { padding: 0 16px 0 32px; margin: 0 0 12px; max-height: 190px; overflow-y: auto; }
+  .cross-report li { line-height: 1.45; margin: 6px 0; }
   .why { display: block; margin-top: 5px; padding: 2px 6px; border-radius: 5px; font-size: 12px; background: var(--warn-soft); color: var(--warn); overflow-wrap: anywhere; }
 
   button { font: inherit; color: inherit; cursor: pointer; }
@@ -286,6 +292,7 @@
   <form id="form" method="dialog">
     <label>Title <input id="f-title" required autocomplete="off"></label>
     <div class="links" id="f-links"></div>
+    <details class="cross-report" id="f-cross" hidden></details>
     <div class="decisions" id="f-why" hidden></div>
     <div class="row">
       <label>Column <select id="f-column"></select></label>
@@ -487,6 +494,13 @@ function renderCard(card) {
   if (f.release) meta.append(el("span", "", f.release));
   if (f.for && f.for !== "any") meta.append(el("span", "", `for ${f.for}`));
   if (f.claimed) meta.append(el("span", "", f.claimed));
+  if (f["cross-review"]) {
+    const [agent, verdict] = f["cross-review"].split(" · ");
+    const tone = verdict === "Changes requested" || verdict === "Owner review" ? "concern" : "approved";
+    const tag = el("span", "tag " + tone, [agent, verdict].filter(Boolean).join(" · "));
+    tag.title = f["cross-review"];
+    meta.append(tag);
+  }
   if (meta.children.length) node.append(meta);
 
   if (card.not_ready && (card.column !== "Done" && card.column !== "Review")) node.append(el("span", "why", card.not_ready));
@@ -1164,6 +1178,26 @@ function openDialog(card, column, draft) {
   links.replaceChildren();
   if (f.plan) links.append(button("plain", f.approved ? "Plan (approved)" : "Review plan", () => { $("dialog").close(); openDoc(f.plan, true); }));
   if (f.source) links.append(button("plain", "Source doc", () => { $("dialog").close(); openDoc(f.source); }));
+  const report = $("f-cross");
+  report.hidden = !f["cross-review"];
+  report.open = false;
+  report.replaceChildren();
+  if (!report.hidden) {
+    const lines = card.body.split("\n");
+    const first = lines.reduce((last, line, i) => / (claude|codex): Cross-review /.test(line) ? i : last, -1);
+    report.append(el("summary", "", f["cross-review"]));
+    if (first >= 0) {
+      report.append(el("p", "", lines[first].replace(/^.*?\)\. /, "")));
+      const list = el("ol");
+      for (const line of lines.slice(first + 1)) {
+        const finding = line.match(/ (?:claude|codex): Finding · (.*)/);
+        if (!finding) break;
+        list.append(el("li", "", finding[1]));
+      }
+      if (list.childElementCount) report.append(list);
+    }
+    if (f.flagged) report.append(el("p", "", f.flagged));
+  }
   const why = $("f-why");
   const decisions = card ? card.decisions || [] : [];
   why.hidden = !decisions.length;

@@ -18,12 +18,13 @@ Bento is the AI harness for people who think like a PM. That's how I work. I'm t
 
 ## What it is
 
-Bento is a kanban board and product-doc home that you and your coding agents can all read and write. It's plain Markdown on your own machine, with one small script and a web board. No accounts, servers, or dependencies beyond Python 3.9+ and git.
+Bento is a kanban board and product-doc home that you and your coding agents can all read and write. It's plain Markdown on your own machine, with one small script and a web board. The board needs Python 3.9+ and Git. Optional agent features use your installed tools and their accounts.
 
 - **One view across projects**, filterable down to one.
 - **Epics, not tickets.** Each card is a meaningful group of work with a clear "done when".
 - **Implementation, testing, release, and writing plans**, pulled from your backlogs and roadmaps.
 - **Agent handoffs.** Iterate with one agent, then hand epics and a plan to another.
+- **Independent cross-review.** Ask the other agent to check a specific build and return findings on the same card. Run `kb cross-review --help`. This optional step uses the installed model CLI and shares the selected input with its provider. Read [the handoff rules](AGENTS.md#independent-cross-review) before using it. Review sessions exit when finished. Local acceptance never pushes a branch or publishes a release.
 - **Safe claiming**, so two agents can't take the same card.
 - **Inbox:** one ranked queue of everything waiting on you, cleared from the keyboard. You pick the sections and their order.
 - **Delivery view:** what to take up next, what each item still needs from you, and what is ready to verify.
@@ -72,11 +73,18 @@ The tool and your data stay separate. This repo holds only code. Your board, doc
 3. On the board, drag the one you want first into Next.
 4. Ask your agent "What's next?" It answers from the board and changes nothing. Tell it to pick the work up, and it claims the card and finishes into Review for you to check.
 
+## Keep projects small
+
+Give both agents the same checkout and one short set of instructions. Keep the board and product docs in a separate workspace. Use a second worktree only for overlapping edits. [Folder layout and chat cleanup](https://buildwithbento.com/docs#project-folders) covers what to share and what to keep local.
+
 ## Update or remove
 
 ```bash
-cd ~/bento && git pull
+cd ~/bento && git pull --ff-only
+kb --version
 ```
+
+Bento 1.1.0 uses the existing workspace. Reopen the board after updating. If you run the macOS background service, restart it when idle to pick up the faster board lookup. Run `kb install-agents` again if you want the updated instructions in both tools.
 
 `kb uninstall-agents` removes what `kb install-agents` added and leaves your workspace alone. `kb service uninstall` stops the background service if you turned it on.
 

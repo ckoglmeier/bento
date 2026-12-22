@@ -21,6 +21,7 @@ printf '# stale branch copy\n' > "$T/alpha-wt/docs/BACKLOG.md"
 mkdir -p "$T/beta/docs"; printf '# Beta\n' > "$T/beta/docs/notes.md"
 
 cd "$T"
+check "Bento version" "$("$KB" --version)" "Bento 1.1.0"
 check "init" "$("$KB" init "$BENTO_HOME" --owner sam 2>&1)" "workspace ready"
 # Most of this file isn't about testing before review, so it's off until that block.
 notests() { python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); c["review"]={"require_tests": False}; json.dump(c, open(sys.argv[1],"w"))' "$BENTO_HOME/bento.json"; }
@@ -752,7 +753,9 @@ printf 'title,url,date,opens,clicks\nMy essay,https://x.substack.com/p/my-essay,
 check "csv import" "$("$KB" perf import "$T/sub.csv" --add-new --date 2026-11-09 -p pm)" "1 new"
 check "csv keeps its metrics" "$("$KB" perf -p pm --metric opens --at 7)" "500"
 check "csv needs a url column" "$(printf 'a,b\n1,2\n' > "$T/bad.csv"; "$KB" perf import "$T/bad.csv" -p pm 2>&1)" "No URL column"
-check "due lists missing checkpoints" "$("$KB" perf due -p pm)" "reading due"
+# A reading is due only near a checkpoint. Keep this fixture in the day 7 window.
+"$KB" perf add "Checkpoint sample" --published "$(date -v-7d +%F)" -p pm >/dev/null
+check "due lists missing checkpoints" "$("$KB" perf due -p pm)" "Checkpoint sample  day 7 reading due"
 
 # Every command is in the docs.
 for c in $("$KB" --help | sed -n '/^commands:/,$p' | grep -oE '^    [a-z-]+' | tr -d ' '); do

@@ -75,9 +75,11 @@
 <div class="layout">
   <nav aria-label="On this page">
     <a href="#setup">Setup</a>
+    <a href="#project-folders">Project folders</a>
     <a href="#first-five-minutes">First five minutes</a>
     <a href="#how-it-works">How it works</a>
     <a href="#the-board">The board</a>
+    <a href="#cross-review">Cross-review</a>
     <a href="#docs-and-plans">Docs and plans</a>
     <a href="#handoffs">Handoffs</a>
     <a href="#hear-back">Hearing back</a>
@@ -102,6 +104,20 @@ kb install-agents</code></pre>
     <p>The repo holds only code. Your board, docs, and plans live in the workspace folder on your machine. While it runs, Bento snapshots that folder to its own local git repo about once a minute, and <code>kb history</code> lists the snapshots. It never pushes them anywhere.</p>
     <p><code>kb install-agents</code> adds a short marked section to <code>~/.claude/CLAUDE.md</code> and <code>~/.codex/AGENTS.md</code>, and lets Codex's sandbox write to the workspace.</p>
 
+    <h2 id="project-folders">One checkout for both agents</h2>
+    <p>Start both agents in the project they are working on. Keep the queue and product docs separate so the same plan works from every branch.</p>
+<pre><code>~/code/shop/                  shared Git checkout
+  AGENTS.md                   build, test and safety rules
+  CLAUDE.md                   @AGENTS.md plus Claude-only notes
+  src/  tests/                application and checks
+~/worktrees/shop/MA12/        only for simultaneous edits
+~/bento-data/products/shop/
+  docs/  plans/               decisions, plans and test records</code></pre>
+    <p><strong>Codex.</strong> Keep <a href="https://developers.openai.com/codex/guides/agents-md/">AGENTS.md</a> short. Put instructions for a particular service in that service’s directory. Open the narrowest useful project folder.</p>
+    <p><strong>Claude Code.</strong> Import the shared instructions with <a href="https://code.claude.com/docs/en/memory"><code>@AGENTS.md</code></a>. Keep other guidance specific to Claude. Link to long plans and use <code>kb docs -p shop</code> to find the one needed for the task.</p>
+    <p><strong>Both.</strong> Reuse a running development server and the package manager’s cache. Use separate worktrees for edits that must overlap. Give each running app its own port and database. Use temporary folders for test output and clean them up on success and failure. Keep generated bundles, logs and dependency trees out of the board and review inputs. Retain only the evidence needed to reproduce a problem.</p>
+    <p>Use one builder conversation per piece of work. Record the result on the card. Cross-review runs once in a temporary folder. Bento uses <a href="https://developers.openai.com/codex/cli/reference/"><code>codex exec --ephemeral</code></a> and <a href="https://code.claude.com/docs/en/cli-reference"><code>claude -p --no-session-persistence</code></a>. Reviewers exit without leaving a resumable chat. The original builder conversation stays available for follow-up.</p>
+
     <h2 id="first-five-minutes">First five minutes</h2>
     <ol>
       <li>Connect a project and open the board:
@@ -114,7 +130,7 @@ kb open</code></pre></li>
 
     <h2 id="how-it-works">How it works</h2>
     <p>Every card is an <strong>epic</strong>: a meaningful group of work with one clear "done when". Small tasks go inside the epic's plan, not on the board.</p>
-    <p>The rules are short. Asking "what's next?" only reads. Agents claim a card before they start, finish into Review, and never move a card to Done. That call is yours. Agents put new work they notice in Backlog and don't start it. If one is stuck on a real decision, it blocks the card and tells you.</p>
+    <p>The rules are short. Asking "what's next?" only reads. Agents claim a card before they start and normally finish into Review. You can authorize <a href="#cross-review">independent cross-review</a> to clear a routine feature locally. Agents put new work they notice in Backlog and don't start it. If one is stuck on a real decision, it blocks the card and tells you.</p>
     <p>Agents get these rules from <code>kb rules</code>, which prints <a href="https://github.com/ckoglmeier/bento/blob/main/AGENTS.md">AGENTS.md</a>. Claiming is atomic, so two agents can't take the same card.</p>
 
     <h2 id="the-board">The board</h2>
@@ -150,6 +166,11 @@ kb open</code></pre></li>
 
     <p>Once someone claims an epic, its done-when only changes with a reason: <code>kb set MA12 "done when" "..." --reason "what the old one got wrong"</code>. The reason and the old wording go in the card's notes. When an agent makes the change, it shows in your Inbox until you keep it or put the old one back (<code>kb bar MA12 keep</code> or <code>kb bar MA12 undo</code>), so nobody can quietly lower the bar.</p>
 
+    <h2 id="cross-review">Ask the other agent for a review</h2>
+    <p>Ask your builder to have the other agent check the feature before handing it over. Codex can ask Claude Opus and Claude can ask Codex. The result comes back to the same session and appears on the card. Expand the review summary for the findings.</p>
+    <pre><code>kb cross-review MA12 --as claude --file src/app.py --file tests/test_app.py --tested "12 checks passed" --preview</code></pre>
+    <p>Preview shows exactly what would go to the model provider. Remove <code>--preview</code> to run once. The CLI runs in an empty folder. Use only approved inputs, and supply <code>--max-usd</code> only for authorized metered Claude API calls. The other agent receives a snapshot and cannot run your tests. Check its findings against the real build.</p>
+    <p>For a routine local feature in a clean connected checkout, use <code>--base</code> with the last accepted revision instead of named files. When the owner permits local acceptance, the builder can add <code>--approve</code> with the full commit ID tested. If both agree, the feature moves to Done locally. Changes go back to the builder. Children’s safety, legal issues and owner decisions require human review. An existing Review card keeps its status. Releases get a separate end-to-end check and push.</p>
     <h2 id="testing">Tested before Review</h2>
     <p>An agent can't hand you work it hasn't tested. After claiming an epic, it writes the checks first with <code>kb test-plan MA12</code>. That adds a Testing plan section to the epic's plan doc, or starts a doc of its own when there's no plan. Each check says what to verify, how, and what to expect. Before Review, the agent runs every check and reports what it ran: <code>kb review MA12 --as codex --tested "ran all four checks, all passed"</code>. Review refuses work with no testing plan or no report. If something can't be tested yet, the agent says why with <code>--untested "no staging data yet"</code>, and the Inbox flags it next to the work. Your own cards skip the check. To turn it off, set <code>{ "review": { "require_tests": false } }</code> in <code>bento.json</code>.</p>
 
@@ -179,6 +200,13 @@ kb open</code></pre></li>
 <pre><code>kb plan implementation "Search" --epics MA12 MA13
 kb handoff MA12 MA13 --to claude --plan products/my-app/plans/implementation-search.md --as codex</code></pre>
     <p>The receiver runs <code>kb claim MA12 MA13 --as claude</code>, reads the plan, and follows it. Handing off doesn't start an agent. Someone still has to ask it to pick the work up.</p>
+
+    <p><strong>Switch builders when capacity changes.</strong> Have the current builder save the tested revision, outstanding checks and next step in a card note, then hand it off. The recipient claims the card and verifies the snapshot before making changes. The reviewer is always the other tool. A handoff keeps the original conversation available for the result.</p>
+<pre><code>kb note MA12 "Revision abc123 tested. Check restart before continuing." --as codex
+kb handoff MA12 --to claude --as codex
+# In Claude Code
+kb claim MA12 --as claude
+kb show MA12</code></pre>
 
     <h2 id="hear-back">Hearing back without polling</h2>
 <pre><code>kb service install</code></pre>
@@ -229,6 +257,7 @@ kb decide "text" --implies MA12  record a decision (--supersedes D3 replaces one
 kb why MA12                      the decisions behind a card
 kb test-plan MA12                start the epic's testing plan, before you build
 kb review MA12 --as codex --tested "what ran, what passed" --note "text" --link https://preview.example.com
+kb cross-review MA12 --as claude --base HEAD~1 --tested "Checks passed"   ask Codex for a review
 kb triage                        Review epics the reviewer hasn't sorted yet
 kb accept MA12 --as reviewer --note "..."   accept unflagged work (you: kb accept --all -p my-app)
 kb flag MA12 "what to look at" --as reviewer   send an epic to your Inbox
@@ -251,7 +280,9 @@ kb open                          open the web board, starting it if needed
 kb serve                         run the web board in this terminal</code></pre>
 
     <h2 id="update-or-remove">Update or remove</h2>
-<pre><code>cd ~/bento &amp;&amp; git pull</code></pre>
+<pre><code>cd ~/bento &amp;&amp; git pull --ff-only
+kb --version</code></pre>
+    <p>Bento 1.1.0 reads your existing workspace. If you use the macOS service, restart it when idle after updating. Refresh the board and run <code>kb install-agents</code> if you want to refresh the installed instructions.</p>
     <p><code>kb uninstall-agents</code> removes what <code>kb install-agents</code> added and leaves your workspace alone. <code>kb service uninstall</code> stops the background service if you turned it on.</p>
   </main>
 </div>
