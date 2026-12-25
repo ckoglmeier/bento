@@ -30,7 +30,7 @@ answer = json.dumps(cfg['vote'])
 if 'raw' in cfg:
     answer = cfg['raw']
 if agent == 'claude':
-    print(json.dumps(dict(result=answer, subtype='success',is_error=False,
+    print(json.dumps(dict(**({"structured_output":cfg["structured"]} if "structured" in cfg else {}),result=answer, subtype='success',is_error=False,
                           modelUsage={"claude-opus-fixture":{}},total_cost_usd=0.08)))
 else:
     for alert in cfg.get('warnings', []):
@@ -40,7 +40,7 @@ else:
 '''
 
 
-class CrossReview(unittest.TestCase):
+class BoardFixture(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(prefix="bento-xr-test-")
         self.addCleanup(tmp.cleanup)
@@ -135,6 +135,39 @@ class CrossReview(unittest.TestCase):
             except subprocess.TimeoutExpired:
                 p.send_signal(2)
                 p.communicate(timeout=5)
+
+
+class CrossReview(BoardFixture):
+    def test_rejected_votes_have_safe_reasons_and_never_fall_back(self):
+        c=self.new()
+        valid=dict(decision="approve",risk="clear",tests_sufficient=True,summary="Valid result",findings=[])
+        for invalid,reason in [
+                (dict(extra="PRIVATE-CANARY"),"wrong fields"),
+                (dict(risk="PRIVATE-CANARY"),"field type"),
+                (dict(findings=["PRIVATE-CANARY"]*5),"more than four"),
+                (dict(summary=""),"missing summary"),
+                (dict(summary="PRIVATE-CANARY"*50),"too long"),
+                (dict(summary="Bearer "+"PRIVATE-CANARY"*3),"possible credentials"),
+                (dict(findings=["PRIVATE-CANARY"]),"approval conflicts"),
+                (dict(tests_sufficient=False),"approval conflicts")]:
+            self.scenario(structured=dict(valid,**invalid))
+            answer=self.kb(*self.advice(c),rc=1)
+            self.assertIn(reason,answer)
+            self.assertNotIn("PRIVATE-CANARY",answer)
+        self.assertEqual(8,len(self.calls()))
+        self.assertNotIn("cross-review",self.read(c)["fields"])
+        self.assertNotIn("PRIVATE-CANARY",(self.home/"BOARD.md").read_text())
+
+    def test_opus_schema_and_no_invalid_fallback(self):
+        c=self.new()
+        valid=dict(decision="approve", risk="clear", tests_sufficient=True, summary="Valid result", findings=[])
+        self.scenario(structured={**valid,"tests_sufficient":"yes"})
+        self.assertIn("local verdict checks",self.kb(*self.advice(c),rc=1))
+        self.assertNotIn("cross-review",self.read(c)["fields"])
+        self.scenario(structured=valid,raw="not json")
+        self.kb(*self.advice(c))
+        argv=self.calls()[-1][1]
+        self.assertEqual(set(json.loads(argv[argv.index("--json-schema")+1])["required"]),set(valid))
 
     def test_opus_and_existing_owner_flag(self):
         c=self.new()

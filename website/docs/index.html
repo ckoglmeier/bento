@@ -79,6 +79,7 @@
     <a href="#first-five-minutes">First five minutes</a>
     <a href="#how-it-works">How it works</a>
     <a href="#the-board">The board</a>
+    <a href="#routing">Capacity routing</a>
     <a href="#cross-review">Cross-review</a>
     <a href="#docs-and-plans">Docs and plans</a>
     <a href="#handoffs">Handoffs</a>
@@ -154,7 +155,7 @@ kb open</code></pre></li>
       <tr><td>Review</td><td>Finished, waiting for you to check</td><td>Whoever did the work</td></tr>
       <tr><td>Done</td><td>You accepted it</td><td>You only</td></tr>
     </table></div>
-    <p>Agents claim from Next. The exception is work you ask an agent for directly, in conversation. The agent claims it straight from Backlog and quotes you: <code>kb claim MA40 --as codex --asked "build the site directions"</code>. Your words go on the card, and the card waits under "Started on your word" in your Inbox. Click That's right to confirm it, or Stop it to send it back to Backlog. From the command line, that's <code>kb confirm MA40</code> or <code>kb confirm MA40 --stop</code>.</p>
+    <p>Agents claim from Next. The exception is work you ask an agent for directly, in conversation. For an eligible implementation the agent uses <code>kb run</code> with your request. For manual work the agent can quote you in <code>kb claim MA40 --as codex --manual --asked "build the site directions"</code>. Your words go on the card, and the card waits under "Started on your word" in your Inbox. Click That's right to confirm it, or Stop it to send it back to Backlog. From the command line, that's <code>kb confirm MA40</code> or <code>kb confirm MA40 --stop</code>.</p>
 
     <h2 id="decisions">Decisions</h2>
     <p>An agent that needs you blocks its epic with a question, and can offer choices:</p>
@@ -165,6 +166,21 @@ kb open</code></pre></li>
     <p>Agents don't wait for you to accept an epic before starting the next one. An epic can be claimed once every epic it needs is in Review or Done. If a need is still in Review, the claim is marked <code>builds on review: MA12</code> and the card appears under "Work built on unaccepted epics" in your Inbox. If you send the needed epic back, the Inbox says so on the dependent epics. Needs still in Backlog, Next or Doing refuse the claim, and <code>--asked</code> claims follow the same rule.</p>
 
     <p>Once someone claims an epic, its done-when only changes with a reason: <code>kb set MA12 "done when" "..." --reason "what the old one got wrong"</code>. The reason and the old wording go in the card's notes. When an agent makes the change, it shows in your Inbox until you keep it or put the old one back (<code>kb bar MA12 keep</code> or <code>kb bar MA12 undo</code>), so nobody can quietly lower the bar.</p>
+
+    <h2 id="routing">Share work across subscriptions</h2>
+    <p>Run <code>kb route</code> to check your remaining Claude and Codex limits. With both CLIs signed in, use <code>kb route --on</code> to enable automatic routing in this workspace. Limit checks cache percentages and reset times locally for up to five minutes per provider. An unavailable reading pauses automatic assignment for up to 30 seconds before another attempt. Use <code>kb route --refresh</code> for a fresh reading.</p>
+    <p>For unassigned implementation work, Next previews roles using only the local cache. Claim refreshes missing or expired readings. When Claim queues a card for the other builder, it exits 2 and the card stays in Next until they claim it. No chat starts. If the assigned builder drops below 15% before pickup and the other has enough capacity, either builder can claim to update the automatic assignment. Use <code>kb route --assign MA12</code> to queue or update a card without claiming it.</p>
+    <p>Bento uses the lowest remaining percentage across reported time windows. Builders need at least 15% and reviewers need 10%. Within ten percentage points Bento keeps the current builder. Without an active builder it favors the earlier reset. Missing usage pauses automatic assignment. Routed reviews check only the reviewer’s current capacity and wait if it is too low or unavailable. They cannot use a paid fallback.</p>
+    <h3 id="runs">Run an implementation from either chat</h3>
+    <p>Runs start off, including after an upgrade. Use a trusted checkout on macOS, system Python, Git and both subscription CLIs. At the connected Git root, the owner can enable review mode in a separate interactive terminal. Check the path and type the mode to confirm. This prevents mistakes. It cannot protect against other software running as you.</p>
+<pre><code>kb route --on
+kb route --runs review
+kb route --status</code></pre>
+    <p>Assignment alone never starts a job. Status reads local settings. If Claude needs a trust decision, inspect the Bento checkout and open Claude Code there. Bento leaves that decision to you.</p>
+    <p>Ask either agent to implement a small change. For a queued example, <code>kb run MA12 --as codex --edit app.py --test tests/test_app.py</code> starts with Codex. Capacity and explicit assignments determine the builder. For Backlog include <code>--asked</code> with the original request. Include only necessary tracked context with <code>--read</code>.</p>
+    <p>Both providers receive the selected inputs, goal and test evidence. Keep secrets and private customer data out. Bento runs offline Python unittest checks and asks the builder and an independent reviewer to assess the same revision. Local checks and independent review can each return a change once. Tests and generated code share an interpreter, so use trusted projects only.</p>
+    <p><strong>Review</strong> saves the candidate without changing your files. Inspect it with <code>git show &lt;ref&gt;</code>. Accepting a card does not install it. For automatic local updates after agreement, the owner can choose <code>kb route --runs apply</code>. In apply mode, eligible runs move to Done when the builder and reviewer approve the same tested version. Changing modes leaves existing Review cards unchanged. Existing flags, child safety and legal decisions always stay with the owner. Releases remain separate.</p>
+    <p>Use <code>kb route --runs off</code> for this checkout or <code>kb route --off</code> to stop routing and invalidate run permissions across this workspace. If a terminal dies, <code>kb run MA12 --as codex --recover</code> returns interrupted work to owner Review. It never starts another attempt. Inspect the checkout before retrying.</p>
 
     <h2 id="cross-review">Ask the other agent for a review</h2>
     <p>Ask your builder to have the other agent check the feature before handing it over. Codex can ask Claude Opus and Claude can ask Codex. The result comes back to the same session and appears on the card. Expand the review summary for the findings.</p>
@@ -236,11 +252,14 @@ kb show MA12</code></pre>
     <h2 id="commands">Commands</h2>
     <p><code>kb --help</code> lists everything. These are the ones you'll use most:</p>
 <pre><code>kb                               the board across projects (-p my-app, --kind testing, --all, --json; same as kb list)
+kb route                         subscription limits and suggested roles (--on, --off, --refresh, --assign MA12)
 kb next --as codex               best card for you, changes nothing
 kb inbox                         what's waiting on you (--order blocked,review,plans to change it)
 kb show MA12                     one card in full
+kb route --status                check local run settings
+kb run MA12 --as codex --edit app.py --test tests/test_app.py
 kb claim --as codex              take the best card (or: kb claim MA12 MA13 --as codex)
-kb claim MA12 --as codex --asked "..."   take a Backlog card you asked for, in your words
+kb claim MA12 --as codex --manual --asked "..."   take a Backlog card you asked for, in your words
 kb confirm MA12                  confirm work claimed on your word (--stop sends it back)
 kb add "title" --done-when "..."  add an epic to Backlog
 kb add "title" --for me --note "..."   save a note or idea for yourself
@@ -282,7 +301,7 @@ kb serve                         run the web board in this terminal</code></pre>
     <h2 id="update-or-remove">Update or remove</h2>
 <pre><code>cd ~/bento &amp;&amp; git pull --ff-only
 kb --version</code></pre>
-    <p>Bento 1.1.0 reads your existing workspace. If you use the macOS service, restart it when idle after updating. Refresh the board and run <code>kb install-agents</code> if you want to refresh the installed instructions.</p>
+    <p>Bento 1.2 reads your existing workspace. Runs stay off until the owner enables them for a checkout. Keep <code>bento_attempts.py</code> beside <code>kb</code>. Restart the service when idle and rerun <code>kb install-agents</code> to refresh the agent instructions.</p>
     <p><code>kb uninstall-agents</code> removes what <code>kb install-agents</code> added and leaves your workspace alone. <code>kb service uninstall</code> stops the background service if you turned it on.</p>
   </main>
 </div>

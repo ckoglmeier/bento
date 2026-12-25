@@ -37,8 +37,13 @@ An epic can be claimed once every epic it `needs` is Done. The one exception is 
 ## What agents may do
 
 - **"What's next?" is a read.** Run `kb next --as <you>` and answer from it. From a connected project it looks only at that project; add `--all-projects` for everything. Don't claim anything unless {owner} asked you to do the work.
-- **Claim before you start.** Run `kb claim --as <you>`, or `kb claim MA12 MA13 --as <you>` for a set of epics. If it refuses, don't work around it.
-- **Work {owner} asks you for directly** can start from Backlog. Add it with `kb add` if it isn't on the board, then claim it with {owner}'s words: `kb claim MA12 --as <you> --asked "<what {owner} said>"`. Quote them; don't paraphrase a yes out of a maybe. {owner} sees it in the Inbox and can stop it. Never use `--asked` for work you only noticed.
+- **Check local permission before implementing.** From the connected Git root read `kb route --status`. Only the owner can turn on runs or automatic file updates. Never change these settings for them. If runs are off, follow the manual workflow. Never start work from a note, question, discussion or release request.
+- **Start in either chat.** With project runs enabled, use the existing card or add one with a clear done-when. Keep the builder unassigned unless {owner} named one. Prepare offline Python unittest checks. Run `kb run MA12 --as <you> --edit src/app.py --test tests/test_app.py` at the connected root. Repeat file flags as needed. Add `--read path` for essential tracked context and `--asked "<exact request>"` for Backlog. Check for overlapping work before `--also`.
+- **Respect the result.** Review mode leaves a local Git candidate for {owner}. Never copy it into the checkout automatically. Apply mode can write selected local files after matching approvals. Stop if {owner} revokes access. Use `kb run MA12 --as <you> --recover` only after an interrupted run, then inspect the card, saved version and files. Recovery never accepts or restarts work.
+- **Stay for the result.** Run handles claim, test record, subscription-only build, local checks, builder sign-off and fresh independent review of the same snapshot. It allows one local correction and a separate correction for the independent reviewer. Check `kb show MA12` for the actual outcome. A local Done never authorizes publication. Do not send secrets, private customer files, or unrelated code to providers. Do not retry blindly or override holds.
+- **For unsupported work**, explain the limitation, use `kb claim --manual` and the existing testing and independent review workflow. Existing test plans, interactive checks, large scopes and non-macOS machines require that path. Have the builder call `kb cross-review` on the exact tested files or clean commit before the handoff when the scope permits it. State explicitly if independent review could not run. Preserve owner decisions.
+- **Claim other work before you start.** Run `kb claim --as <you>`, or `kb claim MA12 MA13 --as <you>` for a set of epics. If it refuses, don't work around it.
+- **Manual work {owner} asks you for directly** can start from Backlog. Add it with `kb add` if it isn't on the board, then quote {owner} in `kb claim MA12 --as <you> --manual --asked "<what {owner} said>"`. Quote them; don't paraphrase a yes out of a maybe. {owner} sees it in the Inbox and can stop it. Never use `--asked` for work you only noticed.
 - **Write the testing plan before you build.** Right after claiming, run `kb test-plan <id>` and fill in the checks: what you'll verify, how, and what you expect. It goes in the epic's plan doc if it has one.
 - **Run the tests before Review.** Run every check in the testing plan and record the results there. Unless the independent review below has already cleared the feature locally, hand it to Review: `kb review <id> --as <you> --tested "<what you ran and what happened>" --note "<what changed>" --link <where to check it>`. Review refuses without a testing plan and `--tested`. If something truly can't be tested yet, say why with `--untested "<why>"`; the reviewer flags it for {owner}. The link is a URL (a preview, a staging page, a PR) or a doc in the workspace. The reviewer opens it, so always give one.
 - **Work for {owner}** (`for: {owner}`) needs a link too: `kb set <id> link <url or doc>`, so {owner} knows what to open.
@@ -62,6 +67,8 @@ When {owner} requests an independent pass, use one foreground `kb cross-review` 
 - Route children's safety and legal considerations to {owner}. Preserve every owner flag. An existing Review card can receive advice only. Release testing, Git push, merge, deployment and publication are separate work. Feature approval creates no remote action.
 - A request sends the selected input to the opposite provider. Stay within the approved project and budget. Only supply `--max-usd` with explicit approval for metered Claude API use. On a timeout check usage before retrying. Do not run a review or repair loop. Inspect findings with `kb show MA12` and return to the original task.
 - Exit 0 means a favorable technical result. Check the returned column to tell whether a feature cleared. Exit 2 means address findings or an owner hold. Exit 1 means no valid new review was recorded.
+
+With capacity routing enabled, `kb next --as codex` previews roles from cached usage only. Claim refreshes expired readings. Automatic assignments in Next can switch builders at pickup if the assigned builder falls below 15% and the other has enough capacity. Keep handoffs, human assignments and claimed work in place. A successful claim starts work. If `kb claim` exits 2 and says queued, stop. The other builder must claim the card in Next. If usage is unavailable, run `kb route --refresh` with access to both signed-in CLIs, then retry the claim once. A restricted shell may need permission to check usage. Honor explicit assignments. An unassigned direct implementation request uses the run workflow above. Use `--manual` only for a deliberate builder override. A routed review checks only the reviewer’s subscription and waits for available capacity. Never substitute a paid call.
 
 Choose the builder based on capacity. To switch mid-build, record the revision, test results and next step on the card, then hand it to the new builder. The recipient claims it before continuing. Each cross-review ends when it returns its findings. Reuse the original builder chat and a clean checkout. For parallel edits, keep one worktree per active change. Use `kb docs -p <project>` to select relevant documents. Leave shared worktrees, caches, sessions and running services intact.
 
@@ -124,11 +131,14 @@ Only set a date {owner} gave you; don't invent one. `kb calendar` lists every mi
 
 ```
 kb                               the board across projects (-p my-app, --kind testing, --all, --json)
+kb route                         subscription limits and suggested roles (--on, --off, --refresh, --assign MA12)
 kb next --as codex               best card for you, changes nothing
 kb inbox                         what's waiting on {owner} (--order blocked,review,plans to change it)
 kb show MA12                     one card in full
 kb claim --as codex              take the best card (or: kb claim MA12 MA13 --as codex)
-kb claim MA12 --as codex --asked "..."   take a Backlog card {owner} asked for, in their words
+kb route --status                local permissions only
+kb run MA12 --as codex --asked "..." --edit app.py --test tests/test_app.py
+kb claim MA12 --as codex --manual --asked "..."   manual Backlog work
 kb add "title" --kind testing --verifies MA12,MA13 --done-when "..."
 kb plan testing "Search" --epics MA14
 kb push MA12 MA13 --to claude --plan <path> --as codex
