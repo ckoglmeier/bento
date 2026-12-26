@@ -2204,7 +2204,7 @@ def review_reason(column, fields):
     if verdict == "Approved":
         return "Approval recorded. The card still needs acceptance."
     if fields.get("routed reviewer"):
-        return "Reviewer assigned. No independent decision recorded."
+        return "No decision from the assigned reviewer."
     return "No independent review recorded."
 
 
