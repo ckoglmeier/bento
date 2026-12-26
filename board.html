@@ -159,6 +159,9 @@
   .tag.approved { color: var(--accent); }
   .tag.concern { color: var(--warn); }
   .cross-report { margin: 0 0 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--col); font-size: 13px; overflow-wrap: anywhere; }
+  .review-reason { display: block; margin-top: 6px; color: var(--muted); font-size: 12px; line-height: 1.4; }
+  #f-reason { margin: 0 0 12px; font-size: 13px; color: inherit; }
+  .review-reason[hidden] { display: none; }
   .cross-report summary { cursor: pointer; padding: 10px 12px; font-weight: 600; }
   .cross-report p { margin: 0 13px 10px; line-height: 1.45; }
   .cross-report ol { padding: 0 16px 0 32px; margin: 0 0 12px; max-height: 190px; overflow-y: auto; }
@@ -292,6 +295,7 @@
   <form id="form" method="dialog">
     <label>Title <input id="f-title" required autocomplete="off"></label>
     <div class="links" id="f-links"></div>
+    <div class="review-reason" id="f-reason" hidden></div>
     <details class="cross-report" id="f-cross" hidden></details>
     <div class="decisions" id="f-why" hidden></div>
     <div class="row">
@@ -500,18 +504,21 @@ function renderCard(card) {
     const tone = /^(Stopped|Interrupted|Tests failed)/.test(stage) ? " concern" : "";
     meta.append(el("span", "tag" + tone, stage));
   }
-  if (f["routed reviewer"] && !f["cross-review"]) {
+  const recorded = f["cross-review id"] && f["cross-review"]?.split(" · ").length === 3;
+  if (f["routed reviewer"] && !recorded) {
     const reviewer = f["routed reviewer"] === "claude" ? "Claude Opus" : f["routed reviewer"] === "codex" ? "Codex" : f["routed reviewer"];
     meta.append(el("span", "tag", (f["run stage"] === "Independent review" ? "Reviewing · " : "Reviewer assigned · ") + reviewer));
   }
-  if (f["cross-review"]) {
+  if (recorded) {
     const [agent, verdict] = f["cross-review"].split(" · ");
-    const tone = verdict === "Changes requested" || verdict === "Owner review" ? "concern" : "approved";
+    const tone = verdict === "Changes requested" || verdict === "Owner review" ? "concern"
+      : verdict === "Approved" ? "approved" : "";
     const tag = el("span", "tag " + tone, [agent, verdict].filter(Boolean).join(" · "));
     tag.title = f["cross-review"];
     meta.append(tag);
   }
   if (meta.children.length) node.append(meta);
+  if (card.review_reason) node.append(el("span", "review-reason", card.review_reason));
 
   if (card.not_ready && (card.column !== "Done" && card.column !== "Review")) node.append(el("span", "why", card.not_ready));
   return node;
@@ -1189,7 +1196,10 @@ function openDialog(card, column, draft) {
   if (f.plan) links.append(button("plain", f.approved ? "Plan (approved)" : "Review plan", () => { $("dialog").close(); openDoc(f.plan, true); }));
   if (f.source) links.append(button("plain", "Source doc", () => { $("dialog").close(); openDoc(f.source); }));
   const report = $("f-cross");
-  report.hidden = !f["cross-review"];
+  const reason = $("f-reason");
+  reason.textContent = card?.review_reason || "";
+  reason.hidden = !reason.textContent;
+  report.hidden = !f["cross-review"] || !f["cross-review id"];
   report.open = false;
   report.replaceChildren();
   if (!report.hidden) {

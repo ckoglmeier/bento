@@ -137,6 +137,68 @@ class BoardFixture(unittest.TestCase):
                 p.communicate(timeout=5)
 
 
+class ReviewDisplay(BoardFixture):
+    def test_effective_limit_in_rules(self):
+        config=self.home/"bento.json"
+        settings=json.loads(config.read_text())
+        for limit,expected in [(None,10),(1,1),(3,3),(0,0),(-1,10),("3",10)]:
+            with self.subTest(limit=limit):
+                settings.setdefault("review",{})["limit"]=limit
+                if limit is None:
+                    del settings["review"]["limit"]
+                config.write_text(json.dumps(settings))
+                before=config.read_bytes()
+                line=next(row for row in self.kb("rules").splitlines() if "review.limit" in row)
+                self.assertIn("The Review limit is "+(str(expected) if expected else "off"),line)
+                self.assertNotIn("10 epics",line)
+                self.assertEqual(before,config.read_bytes())
+
+    def test_assignment_and_advice_are_distinct(self):
+        c=self.new()
+        self.kb("review",c,"--as","codex","--tested","Two.","--link","check.md")
+        self.assertIn("No independent review",self.read(c)["review_reason"])
+        self.kb("set",c,"routed reviewer","claude")
+        self.assertIn("assigned",self.read(c)["review_reason"])
+        self.assertEqual(self.calls(),[])
+        self.kb("set",c,"routed reviewer","")
+        self.kb(*self.advice(c))
+        before=(self.home/"BOARD.md").read_bytes()
+        card=self.read(c)
+        self.assertIn("Advisory",card["review_reason"])
+        self.assertIn(card["review_reason"],self.kb("show",c))
+        rows=json.loads(self.kb("list","--json"))["columns"]
+        self.assertEqual(card,next(x for col in rows for x in col["cards"] if x["id"]==c))
+        self.assertEqual(before,(self.home/"BOARD.md").read_bytes())
+        self.assertEqual(len(self.calls()),1)
+        self.kb("flag",c,"Owner-only detail")
+        held=self.read(c)
+        self.assertIn("owner",held["review_reason"])
+        self.assertNotIn("Owner-only detail",held["review_reason"])
+        self.kb("accept",c)
+        self.assertFalse(self.read(c).get("review_reason"))
+
+    def test_ambiguous_records_do_not_imply_approval(self):
+        app=runpy.run_path(str(KB))
+        reason=app["review_reason"]
+        data={"routed reviewer":"codex","run mode":"review","cross-review":"Codex · Approved · abcdef123456"}
+        self.assertIn("assigned",reason("Review",data))
+        self.assertIsNone(reason("Doing",data))
+        self.assertIn("Release",reason("Review",{"kind":"release"}))
+        data["cross-review id"]="d"*64
+        self.assertNotIn("Both agents",reason("Review",data))
+        data["cross-review"]="Codex · Changes requested · abcdef123456"
+        self.assertIn("changes",reason("Review",data))
+        data["cross-review hold"]="Sensitive note"
+        self.assertIn("owner",reason("Review",data))
+        self.assertNotIn("Sensitive note",reason("Review",data))
+        self.assertIsNone(reason("Done",data))
+        del data["cross-review hold"]
+        data.update({"cross-review":"Codex · Owner review · abcdef123456",
+                     "local candidate":"refs/bento/runs/T1/0123456789ab",
+                     "flagged":app["REVIEW_MODE_HOLD"]})
+        self.assertNotIn("Both agents",reason("Review",data))
+
+
 class CrossReview(BoardFixture):
     def test_rejected_votes_have_safe_reasons_and_never_fall_back(self):
         c=self.new()

@@ -21,7 +21,9 @@ A testing epic can't be picked up until the epics it verifies reach Review.
 
 An epic can be claimed once every epic it `needs` is Done. The one exception is work {owner} asked for directly (`--asked`): it may build on needs still in Review, and the claim is marked `builds on review: <ids>` so {owner} sees it. If a needed epic is sent back, the Inbox flags the dependent epics so they can be redone.
 
-**Review has a limit.** Once a project has 10 epics in Review (`review.limit` in `bento.json`), new claims in that project are refused until Review clears. Don't work around it: tell {owner}, or finish what you hold.
+**Review queue.** {review_limit} The workspace sets this with `review.limit` in `bento.json` (0 disables it). If a limit blocks new claims, tell {owner} or finish what you hold.
+
+Use `kb show MA12` to see why a card is in Review. Assignment alone records no vote. In Review mode, matching approvals save a local candidate. Apply mode can move an eligible run to Done. Neither setting clears existing cards.
 
 ## Columns
 

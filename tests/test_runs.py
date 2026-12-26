@@ -182,6 +182,7 @@ class Runs(BoardFixture):
         c=self.add()
         self.request(c,rc=2)
         self.assertEqual(self.read(c)["column"],"Review")
+        self.assertIn("owner",self.read(c)["review_reason"])
         self.assertEqual(self.target.read_text(),"value=2\n")
 
     @unittest.skipUnless(MAC,"requires sandbox-exec")
@@ -438,6 +439,7 @@ class Boundary(unittest.TestCase):
         self.kb("route","--runs","off")
         c=self.add()
         self.assertEqual(json.loads(self.kb("route","--status","--json")),{"enabled":True,"runs":"off"})
+        self.assertIn("Assignment alone",self.kb("route","--status"))
         self.assertIn("runs are off",self.request(c,rc=1))
         self.assertFalse(self.calls())
         self.assertFalse((self.root/"reads").exists())
@@ -470,6 +472,11 @@ class Boundary(unittest.TestCase):
         self.assertEqual(self.target.read_text(),"value=2\n")
         self.assertEqual(self.git("show",result["ref"]+":app.py"),"value=3")
         self.assertIn("Both agents approved",self.read(c)["fields"]["flagged"])
+        self.assertIn("Review mode",self.read(c)["review_reason"])
+        self.assertIn("stay in Review",self.kb("route","--status"))
+        self.confirm("apply")
+        self.assertIn("move to Done",self.kb("route","--status"))
+        self.assertIn("Review mode",self.read(c)["review_reason"])
         self.assertEqual(self.git("status","--porcelain"),"?? test_app.py")
         self.assertEqual(len(self.calls()),3)
 

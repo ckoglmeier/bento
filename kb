@@ -1867,10 +1867,13 @@ def configure_runs(args):
         print(json.dumps(dict(enabled=routing_enabled(), runs=mode)))
     else:
         print("Capacity routing %s. Project runs %s." % ("on" if routing_enabled() else "off", mode))
-        if mode != "off":
+        if mode == "off":
+            print("Assignment alone starts no work or review. Only the owner can enable runs in this checkout.")
+        else:
             print("Selected inputs go to both providers. Offline tests run on this Mac.")
-            print("Matching approvals can write selected files locally." if mode == "apply" else
-                  "Candidates stay in Review. The checkout is unchanged.")
+            print("Eligible runs apply locally and move to Done when both agents approve the same tested version."
+                  if mode == "apply" else
+                  "Approved candidates stay in Review. The checkout is unchanged.")
 
 
 
@@ -2171,14 +2174,50 @@ def tracking(board, section, card):
     }
 
 
+REVIEW_MODE_HOLD = "Both agents approved. Inspect the local candidate before applying. No files changed."
+
+
+def review_reason(column, fields):
+    """Explain the saved handoff, independent of today's checkout permissions."""
+    if column != "Review":
+        return None
+    result = fields.get("cross-review", "").split(" · ")
+    recorded = fields.get("cross-review id") and len(result) == 3 and all(result)
+    verdict = result[1] if recorded else None
+    hold = fields.get("flagged") or fields.get("cross-review hold")
+    if (verdict == "Owner review" and fields.get("flagged") == REVIEW_MODE_HOLD
+            and not fields.get("cross-review hold") and fields.get("run mode") == "review"
+            and fields.get("local candidate", "").endswith("/" + result[2])):
+        return "Both agents approved. Review mode saved the change without applying it."
+    if fields.get("run stage") == "Interrupted":
+        return "Run interrupted. Check the files before retrying."
+    if hold or verdict == "Owner review":
+        return "Flagged for owner review."
+    if fields.get("kind") == "release":
+        return "Releases need separate acceptance."
+    if fields.get("kind", "implementation") != "implementation":
+        return "Only implementation runs can finish automatically."
+    if verdict == "Changes requested":
+        return "The reviewer requested changes."
+    if verdict == "No issues found":
+        return "Advisory review only. The card still needs acceptance."
+    if verdict == "Approved":
+        return "Approval recorded. The card still needs acceptance."
+    if fields.get("routed reviewer"):
+        return "Reviewer assigned. No independent decision recorded."
+    return "No independent review recorded."
+
+
 def card_json(board, section, card, decisions=None):
     if decisions is None:
         decisions = decisions_for(card.id)
+    fields = card.fields()
     return {
         "id": card.id,
         "title": card.title,
         "column": section.name,
-        "fields": card.fields(),
+        "fields": fields,
+        "review_reason": review_reason(section.name, fields),
         "body": "\n".join(card.lines),
         "not_ready": why_not_ready(board, card),
         "decisions": [decision_json(d) for d in decisions],
@@ -3085,7 +3124,11 @@ def cmd_show(args):
     if args.json:
         print(json.dumps(card_json(board, section, card), indent=2))
     else:
-        print("[%s]\n%s" % (section.name, card.markdown()))
+        print("[%s]" % section.name)
+        reason = review_reason(section.name, card.fields())
+        if reason:
+            print(reason)
+        print(card.markdown())
 
 
 def cmd_claim(args):
@@ -3873,7 +3916,7 @@ def store_vote(board, section, card, builder, reviewer, evidence, stamp, reply, 
     hold = cross_hold(board, card, evidence, reply)
     if (foreground and card.get("run mode") != "apply" and reply["decision"] == "approve"
             and not hold):
-        hold = "Both agents approved. Inspect the local candidate before applying. No files changed."
+        hold = REVIEW_MODE_HOLD
     if reviewer not in BUILDERS and not REVIEW_BACKENDS[reviewer].get("can_approve"):
         hold = hold or "This reviewer is advisory only."
     version = evidence.get("commit") or evidence.get("artifact_sha256") or stamp
@@ -5200,8 +5243,11 @@ def cmd_history(args):
 
 
 def cmd_rules(args):
+    limit = review_limit()
+    policy = ("The Review limit is %d per project. At the limit, new claims wait." % limit
+              if limit else "The Review limit is off. Queue size does not block claims.")
     with open(os.path.join(HERE, "AGENTS.md"), encoding="utf-8") as f:
-        print(f.read().replace("{owner}", owner()).replace("{home}", home_dir()))
+        print(f.read().replace("{review_limit}", policy).replace("{owner}", owner()).replace("{home}", home_dir()))
 
 
 def agent_block(name):
