@@ -205,6 +205,30 @@ class ReviewDisplay(BoardFixture):
         self.kb("accept",c)
         self.assertFalse(self.read(c).get("review_reason"))
 
+    def test_acceptance_closes_the_request_and_preserves_the_report(self):
+        c=self.new()
+        self.scenario(dict(decision="hold",findings=["Confirm the total."]))
+        self.kb(*self.approve(c),rc=2)
+        held=self.read(c)
+        self.assertTrue(held["review_recorded"])
+        self.assertFalse(held["review_closed"])
+        self.assertIn("Owner review",held["fields"]["cross-review"])
+        self.kb("accept",c)
+        closed=self.read(c)
+        self.assertEqual(closed["column"],"Done")
+        self.assertTrue(closed["review_closed"])
+        self.assertIsNone(closed["review_reason"])
+        self.assertTrue(closed["review_recorded"])
+        self.assertNotIn("flagged",closed["fields"])
+        self.assertIn("Confirm the total.",closed["body"])
+        for name in ("cross-review","cross-review id"):
+            self.assertEqual(closed["fields"][name],held["fields"][name])
+        self.kb("move",c,"review")
+        reopened=self.read(c)
+        self.assertFalse(reopened["review_closed"])
+        self.assertIn("owner",reopened["review_reason"])
+        self.assertEqual(len(self.calls()),1)
+
     def test_saved_review_evidence_and_recovery(self):
         c=self.kb("add","Check the draft","--to","review").split()[1]
         self.kb("set",c,"cross-review","Codex · Approved · abcdef123456")

@@ -21,7 +21,7 @@ printf '# stale branch copy\n' > "$T/alpha-wt/docs/BACKLOG.md"
 mkdir -p "$T/beta/docs"; printf '# Beta\n' > "$T/beta/docs/notes.md"
 
 cd "$T"
-check "Bento version" "$("$KB" --version)" "Bento 1.2.0"
+check "Bento version" "$("$KB" --version)" "Bento 1.2.1"
 check "init" "$("$KB" init "$BENTO_HOME" --owner sam 2>&1)" "workspace ready"
 # Most of this file isn't about testing before review, so it's off until that block.
 notests() { python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); c["review"]={"require_tests": False}; json.dump(c, open(sys.argv[1],"w"))' "$BENTO_HOME/bento.json"; }

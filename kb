@@ -27,7 +27,7 @@ import webbrowser
 import xml.etree.ElementTree as ET
 import zipfile
 
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 HERE = os.path.dirname(os.path.realpath(__file__))
 POINTER = os.path.expanduser("~/.config/bento/home")
 DEFAULT_HOME = os.path.expanduser("~/.bento")
@@ -2264,6 +2264,8 @@ def card_json(board, section, card, decisions=None):
         "column": section.name,
         "fields": fields,
         "review_recorded": bool(record),
+        # Owner acceptance clears the flag but retains the original decision for history.
+        "review_closed": section.name == "Done" and not fields.get("flagged"),
         "review_reason": review_reason(section.name, fields, record),
         "body": "\n".join(card.lines),
         "not_ready": why_not_ready(board, card),

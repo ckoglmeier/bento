@@ -32,7 +32,7 @@ Bento is a kanban board and product-doc home that you and your coding agents can
 - **Delivery view:** what to take up next, what each item still needs from you, and what is ready to verify.
 - **Calendar view:** milestones across projects, and how the work feeding each one stands.
 - **Edit docs your way:** write on the board itself, or start a Codex or Claude Code thread on any doc.
-- **A reviewer agent** that accepts, sends back or flags finished work, so you only see what needs you. Review has a per-project limit, so agents can't finish faster than work gets checked.
+- **A reviewer agent** that accepts, sends back or flags finished work, so you only see what needs you. Use `kb rules` to see the current Review limit and `kb show MA12` to see why a card is waiting. After acceptance, open **Review history** on the Done card to read the original report.
 
 ## Requirements
 
