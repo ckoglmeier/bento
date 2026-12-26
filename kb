@@ -2182,9 +2182,12 @@ def review_reason(column, fields):
     if column != "Review":
         return None
     result = fields.get("cross-review", "").split(" · ")
-    recorded = fields.get("cross-review id") and len(result) == 3 and all(result)
+    recorded = (fields.get("cross-review id", "").strip() and len(result) == 3
+                and all(part.strip() for part in result))
     verdict = result[1] if recorded else None
     hold = fields.get("flagged") or fields.get("cross-review hold")
+    if verdict == "Changes requested":
+        return "The reviewer requested changes." + (" Flagged for owner review." if hold else "")
     if (verdict == "Owner review" and fields.get("flagged") == REVIEW_MODE_HOLD
             and not fields.get("cross-review hold") and fields.get("run mode") == "review"
             and fields.get("local candidate", "").endswith("/" + result[2])):
@@ -2197,14 +2200,14 @@ def review_reason(column, fields):
         return "Releases need separate acceptance."
     if fields.get("kind", "implementation") != "implementation":
         return "Only implementation runs can finish automatically."
-    if verdict == "Changes requested":
-        return "The reviewer requested changes."
     if verdict == "No issues found":
         return "Advisory review only. The card still needs acceptance."
     if verdict == "Approved":
         return "Approval recorded. The card still needs acceptance."
     if fields.get("routed reviewer"):
-        return "No decision from the assigned reviewer."
+        return "No verified decision from the assigned reviewer."
+    if fields.get("cross-review"):
+        return "Incomplete review record. Check the original report."
     return "No independent review recorded."
 
 

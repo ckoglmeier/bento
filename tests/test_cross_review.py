@@ -153,6 +153,33 @@ class ReviewDisplay(BoardFixture):
                 self.assertNotIn("10 epics",line)
                 self.assertEqual(before,config.read_bytes())
 
+    def test_rules_match_live_claim_limits(self):
+        config=self.home/"bento.json"
+        settings=json.loads(config.read_text())
+        self.kb("add","One waiting","--to","review")
+        c=self.kb("add","One ready","--to","next","--done-when","Check the total.").split()[1]
+        for limit in (1,0):
+            settings.setdefault("review",{})["limit"]=limit
+            config.write_text(json.dumps(settings))
+            self.assertIn("The Review limit is "+("1 per project" if limit else "off"),self.kb("rules"))
+            msg=self.kb("claim",c,"--as","codex","--manual",rc=1 if limit else 0)
+            self.assertIn("the limit is 1" if limit else "Claimed by codex",msg)
+            self.assertEqual(self.read(c)["column"],"Next" if limit else "Doing")
+        self.assertFalse(self.calls())
+
+    def test_changes_are_visible_across_kinds_and_holds(self):
+        for kind in ("testing","release"):
+            with self.subTest(kind=kind):
+                c=self.kb("add","Check the batch","--kind",kind,"--to","review").split()[1]
+                self.kb("set",c,"cross-review","Codex · Changes requested · abcdef123456")
+                self.kb("set",c,"cross-review id","e"*64)
+                self.assertIn("requested changes",self.read(c)["review_reason"])
+                self.kb("flag",c,"Owner-only detail")
+                reason=self.read(c)["review_reason"]
+                self.assertIn("requested changes",reason)
+                self.assertIn("owner",reason)
+                self.assertNotIn("Owner-only detail",reason)
+
     def test_assignment_and_advice_are_distinct(self):
         c=self.new()
         self.kb("review",c,"--as","codex","--tested","Two.","--link","check.md")
@@ -186,6 +213,10 @@ class ReviewDisplay(BoardFixture):
         self.assertIn("Release",reason("Review",{"kind":"release"}))
         data["cross-review id"]="d"*64
         self.assertNotIn("Both agents",reason("Review",data))
+        for incomplete in ("Codex · Approved · ", " · Approved · abcdef123456",
+                           "Codex ·  · abcdef123456", "Codex · Approved ·  "):
+            data["cross-review"]=incomplete
+            self.assertIn("assigned",reason("Review",data))
         data["cross-review"]="Codex · Changes requested · abcdef123456"
         self.assertIn("changes",reason("Review",data))
         data["cross-review hold"]="Sensitive note"

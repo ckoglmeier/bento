@@ -459,6 +459,11 @@ function matches(card, column) {
   return true;
 }
 
+function hasReviewRecord(f) {
+  const parts = (f["cross-review"] || "").split(" · ");
+  return f["cross-review id"]?.trim() && parts.length === 3 && parts.every(part => part.trim());
+}
+
 function renderCard(card) {
   const node = el("div", "card");
   node.tabIndex = 0;
@@ -504,7 +509,7 @@ function renderCard(card) {
     const tone = /^(Stopped|Interrupted|Tests failed)/.test(stage) ? " concern" : "";
     meta.append(el("span", "tag" + tone, stage));
   }
-  const recorded = f["cross-review id"] && f["cross-review"]?.split(" · ").length === 3;
+  const recorded = hasReviewRecord(f);
   if (f["routed reviewer"] && !recorded) {
     const reviewer = f["routed reviewer"] === "claude" ? "Claude Opus" : f["routed reviewer"] === "codex" ? "Codex" : f["routed reviewer"];
     meta.append(el("span", "tag", (f["run stage"] === "Independent review" ? "Reviewing · " : "Reviewer assigned · ") + reviewer));
@@ -516,6 +521,8 @@ function renderCard(card) {
     const tag = el("span", "tag " + tone, [agent, verdict].filter(Boolean).join(" · "));
     tag.title = f["cross-review"];
     meta.append(tag);
+  } else if (f["cross-review"]) {
+    meta.append(el("span", "tag", "Incomplete review"));
   }
   if (meta.children.length) node.append(meta);
   if (card.review_reason) node.append(el("span", "review-reason", card.review_reason));
@@ -1199,13 +1206,15 @@ function openDialog(card, column, draft) {
   const reason = $("f-reason");
   reason.textContent = card?.review_reason || "";
   reason.hidden = !reason.textContent;
-  report.hidden = !f["cross-review"] || !f["cross-review id"];
+  report.hidden = !f["cross-review"];
   report.open = false;
   report.replaceChildren();
   if (!report.hidden) {
     const lines = card.body.split("\n");
     const first = lines.reduce((last, line, i) => / (claude|codex): Cross-review /.test(line) ? i : last, -1);
-    report.append(el("summary", "", f["cross-review"]));
+    const recorded = hasReviewRecord(f);
+    report.append(el("summary", "", recorded ? f["cross-review"] : "Original report · Incomplete record"));
+    if (!recorded) report.append(el("p", "", f["cross-review"]));
     if (f["local candidate"]) report.append(el("p", "", "Local candidate · " + f["local candidate"]));
     if (first >= 0) {
       report.append(el("p", "", lines[first].replace(/^.*?\)\. /, "")));
