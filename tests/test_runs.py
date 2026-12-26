@@ -479,6 +479,11 @@ class Boundary(unittest.TestCase):
         self.confirm("apply")
         self.assertIn("move to Done",self.kb("route","--status"))
         self.assertIn("Review mode",self.read(c)["review_reason"])
+        self.kb("set",c,"run stage","Interrupted")
+        reason=self.read(c)["review_reason"]
+        for text in ("Review mode","interrupted","owner"):
+            self.assertIn(text,reason)
+        self.assertNotIn("Both agents approved",reason)
         self.assertEqual(self.git("status","--porcelain"),"?? test_app.py")
         self.assertEqual(len(self.calls()),3)
 

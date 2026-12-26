@@ -2175,33 +2175,66 @@ def tracking(board, section, card):
 
 
 REVIEW_MODE_HOLD = "Both agents approved. Inspect the local candidate before applying. No files changed."
+LOCAL_ACCEPTANCE = "accepted: %s and %s agree on %s. Local feature only."
 
 
-def review_record(fields):
-    """Keep partial reports readable without presenting them as a recorded vote."""
+def review_label(outcome, approved):
+    return {"changes": "Changes requested", "hold": "Owner review",
+            "approve": "Approved" if approved else "No issues found"}[outcome]
+
+
+def review_record(fields, card):
+    """Read the latest saved vote. A manually typed label or ID alone is not a vote."""
+    stamp = fields.get("cross-review id", "")
     parts = fields.get("cross-review", "").split(" · ")
-    if (fields.get("cross-review id", "").strip() and len(parts) == 3
-            and all(part.strip() for part in parts)):
-        return parts
-    return None
+    if len(parts) != 3 or not re.fullmatch(r"[0-9a-f]{64}", stamp):
+        return None
+    credit, label, short = parts
+    notes = card_notes(card)
+    latest = next((i for i in reversed(range(len(notes))) if notes[i][2].startswith("Cross-review ")), None)
+    if latest is None:
+        return None
+    _, who, text = notes[latest]
+    # Older reports saved the full version and reviewer, but only the field held the input ID.
+    match = re.match(r"Cross-review (approve|changes|hold) on ([0-9a-f]{40}(?:[0-9a-f]{24})?)"
+                     r"(?: \[([0-9a-f]{64})\])? \([^)]+\)\. ", text)
+    if not match or REVIEW_BACKENDS.get(who, {}).get("label") != credit:
+        return None
+    outcome, version, saved_id = match.groups()
+    if (saved_id and saved_id != stamp) or version[:12] != short:
+        return None
+    approved = False
+    # Both advice and approval say "approve". Only joint acceptance records the second note.
+    if outcome == "approve" and latest + 1 < len(notes):
+        _, actor, message = notes[latest + 1]
+        approved = actor == REVIEWER and any(message == LOCAL_ACCEPTANCE % (builder, who, short)
+                                             for builder in BUILDERS if builder != who)
+    if fields.get("flagged") == REVIEW_MODE_HOLD and outcome == "hold":
+        if not any(author in BUILDERS and author != who and
+                   re.match(r"Builder sign-off after tests \([^)]+\) on " + version + r"\. ", note)
+                   for _, author, note in notes[:latest]):
+            return None
+    return parts if label == review_label(outcome, approved) else None
 
 
-def review_reason(column, fields):
+def review_reason(column, fields, result):
     """Explain the saved handoff, independent of today's checkout permissions."""
     if column != "Review":
         return None
-    result = review_record(fields)
     verdict = result[1] if result else None
     hold = fields.get("flagged") or fields.get("cross-review hold")
     owner_note = " Flagged for owner review." if hold else ""
+    review_only = (verdict == "Owner review" and fields.get("flagged") == REVIEW_MODE_HOLD
+                   and not fields.get("cross-review hold") and fields.get("run mode") == "review"
+                   and fields.get("local candidate", "").endswith("/" + result[2]))
     if fields.get("run stage") == "Interrupted":
         detail = " The reviewer requested changes." if verdict == "Changes requested" else ""
+        if review_only:
+            detail = " Review mode."
         return "Run interrupted." + detail + owner_note + " Check the files before retrying."
     if verdict == "Changes requested":
         return "The reviewer requested changes." + owner_note
-    if (verdict == "Owner review" and fields.get("flagged") == REVIEW_MODE_HOLD
-            and not fields.get("cross-review hold") and fields.get("run mode") == "review"
-            and fields.get("local candidate", "").endswith("/" + result[2])):
+    if review_only:
         return "Both agents approved. Review mode saved the change without applying it."
     if hold or verdict == "Owner review":
         return "Flagged for owner review."
@@ -2224,13 +2257,14 @@ def card_json(board, section, card, decisions=None):
     if decisions is None:
         decisions = decisions_for(card.id)
     fields = card.fields()
+    record = review_record(fields, card)
     return {
         "id": card.id,
         "title": card.title,
         "column": section.name,
         "fields": fields,
-        "review_recorded": bool(review_record(fields)),
-        "review_reason": review_reason(section.name, fields),
+        "review_recorded": bool(record),
+        "review_reason": review_reason(section.name, fields, record),
         "body": "\n".join(card.lines),
         "not_ready": why_not_ready(board, card),
         "decisions": [decision_json(d) for d in decisions],
@@ -3138,7 +3172,8 @@ def cmd_show(args):
         print(json.dumps(card_json(board, section, card), indent=2))
     else:
         print("[%s]" % section.name)
-        reason = review_reason(section.name, card.fields())
+        fields = card.fields()
+        reason = review_reason(section.name, fields, review_record(fields, card))
         if reason:
             print(reason)
         print(card.markdown())
@@ -3935,15 +3970,14 @@ def store_vote(board, section, card, builder, reviewer, evidence, stamp, reply, 
     version = evidence.get("commit") or evidence.get("artifact_sha256") or stamp
     verdict = "changes" if reply["decision"] == "changes" else "hold" if hold else "approve"
     credit = REVIEW_BACKENDS[reviewer]["label"]
-    label = {"changes": "Changes requested", "hold": "Owner review",
-             "approve": "Approved" if approve else "No issues found"}[verdict]
+    label = review_label(verdict, approve)
     card.set("cross-review", "%s · %s · %s" % (credit, label, version[:12]))
     card.set("cross-review id", stamp)
     if approve:
         card.note("tested: " + evidence["tests"], builder)
         if not foreground:
             card.note("Builder approved commit %s against %s." % (version, evidence["base"]), builder)
-    card.note("Cross-review %s on %s (%s). %s" % (verdict, version, model, reply["summary"]), reviewer)
+    card.note("Cross-review %s on %s [%s] (%s). %s" % (verdict, version, stamp, model, reply["summary"]), reviewer)
     for finding in reply["findings"]:
         card.note("Finding · " + finding, reviewer)
     if approve and verdict != "changes":
@@ -3954,8 +3988,7 @@ def store_vote(board, section, card, builder, reviewer, evidence, stamp, reply, 
             board.log(card, "flagged")
         else:
             # Only a validated, matching independent approval may clear a local feature.
-            card.note("accepted: %s and %s agree on %s. Local feature only." %
-                      (builder, reviewer, version[:12]), REVIEWER)
+            card.note(LOCAL_ACCEPTANCE % (builder, reviewer, version[:12]), REVIEWER)
             move_card(board, card, "Done")
             board.log(card, "accepted")
     elif not card.get("flagged"):

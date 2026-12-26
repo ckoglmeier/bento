@@ -173,6 +173,7 @@ class ReviewDisplay(BoardFixture):
                 c=self.kb("add","Check the batch","--kind",kind,"--to","review").split()[1]
                 self.kb("set",c,"cross-review","Codex · Changes requested · abcdef123456")
                 self.kb("set",c,"cross-review id","e"*64)
+                self.kb("note",c,"Cross-review changes on abcdef123456"+"b"*28+" (fixture). Fix it.","--as","codex")
                 self.assertIn("requested changes",self.read(c)["review_reason"])
                 self.kb("flag",c,"Owner-only detail")
                 reason=self.read(c)["review_reason"]
@@ -210,10 +211,15 @@ class ReviewDisplay(BoardFixture):
         old=self.read(c)
         self.assertFalse(old["review_recorded"])
         self.assertIn("Incomplete",old["review_reason"])
-        self.kb("set",c,"cross-review id","a"*64)
-        record=self.read(c)
-        self.assertTrue(record["review_recorded"])
-        self.assertIn("Approval recorded",record["review_reason"])
+        for value in ("x", "a"*64):
+            with self.subTest(value=value):
+                self.kb("set",c,"cross-review id",value)
+                record=self.read(c)
+                self.assertFalse(record["review_recorded"])
+                self.assertIn("Incomplete",record["review_reason"])
+                self.assertIn("Incomplete",self.kb("show",c))
+        self.kb("note",c,"Cross-review approve on abcdef123456"+"b"*28+" (fixture). Good.","--as","codex")
+        self.assertFalse(self.read(c)["review_recorded"])  # Advice alone cannot establish joint approval.
         self.kb("set",c,"cross-review","Codex ·  · abcdef123456")
         self.assertFalse(self.read(c)["review_recorded"])
         self.kb("set",c,"run stage","Interrupted")
@@ -225,9 +231,35 @@ class ReviewDisplay(BoardFixture):
         self.assertNotIn("Inspect this run",held["review_reason"])
         self.assertEqual(self.calls(),[])
 
+    def test_review_id_and_latest_decision_must_match(self):
+        c=self.new()
+        self.kb(*self.approve(c))
+        card=self.read(c)
+        self.assertTrue(card["review_recorded"])
+        stamp=card["fields"]["cross-review id"]
+        self.kb("set",c,"cross-review id","f"*64)
+        self.assertFalse(self.read(c)["review_recorded"])
+        self.kb("set",c,"cross-review id",stamp)
+        self.assertTrue(self.read(c)["review_recorded"])
+        self.kb("note",c,"Cross-review changes on "+self.sha+" (fixture). Revise.","--as","claude")
+        self.assertFalse(self.read(c)["review_recorded"])
+
+    def test_legacy_report_requires_matching_author_and_version(self):
+        c=self.kb("add","Check the old draft","--to","review").split()[1]
+        self.kb("set",c,"cross-review","Codex · No issues found · "+self.sha[:12])
+        self.kb("set",c,"cross-review id","e"*64)
+        for who,version,expected in (("claude",self.sha,False),("codex",self.base,False),("codex",self.sha,True)):
+            self.kb("note",c,"Cross-review approve on "+version+" (fixture). Good.","--as",who)
+            self.assertEqual(self.read(c)["review_recorded"],expected)
+        self.kb("set",c,"cross-review id","x")
+        self.assertFalse(self.read(c)["review_recorded"])
+        self.assertEqual(self.calls(),[])
+
     def test_ambiguous_records_do_not_imply_approval(self):
         app=runpy.run_path(str(KB))
-        reason=app["review_reason"]
+        card=app["Card"]("T1","Check the report")
+        def reason(column,fields):
+            return app["review_reason"](column,fields,app["review_record"](fields,card))
         data={"routed reviewer":"codex","run mode":"review","cross-review":"Codex · Approved · abcdef123456"}
         self.assertIn("assigned",reason("Review",data))
         self.assertIsNone(reason("Doing",data))
@@ -240,6 +272,9 @@ class ReviewDisplay(BoardFixture):
             data["cross-review"]=incomplete
             self.assertIn("assigned",reason("Review",data))
         data["cross-review"]="Codex · Changes requested · abcdef123456"
+        self.assertIn("assigned",reason("Review",data))
+        version="abcdef123456"+"b"*28
+        card.note("Cross-review changes on "+version+" (fixture). Revise.","codex")
         self.assertIn("changes",reason("Review",data))
         data["cross-review hold"]="Sensitive note"
         self.assertIn("owner",reason("Review",data))
@@ -249,7 +284,11 @@ class ReviewDisplay(BoardFixture):
         data.update({"cross-review":"Codex · Owner review · abcdef123456",
                      "local candidate":"refs/bento/runs/T1/0123456789ab",
                      "flagged":app["REVIEW_MODE_HOLD"]})
+        card.note("Builder sign-off after tests (fixture) on "+version+". Good.","claude")
+        card.note("Cross-review hold on "+version+" (fixture). Good.","codex")
         self.assertNotIn("Both agents",reason("Review",data))
+        data["local candidate"]="refs/bento/runs/T1/abcdef123456"
+        self.assertIn("Both agents",reason("Review",data))
 
 
 class CrossReview(BoardFixture):
@@ -327,6 +366,7 @@ class CrossReview(BoardFixture):
             self.kb(*self.approve(c,who))
             d=self.read(c)
             self.assertEqual(d["column"],"Done")
+            self.assertTrue(d["review_recorded"])
             self.assertIn(self.sha,d["body"])
             self.assertIn("Local feature only",d["body"])
         self.assertNotIn("ANTHROPIC_API_KEY",self.calls()[-1][2])
