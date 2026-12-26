@@ -204,6 +204,27 @@ class ReviewDisplay(BoardFixture):
         self.kb("accept",c)
         self.assertFalse(self.read(c).get("review_reason"))
 
+    def test_saved_review_evidence_and_recovery(self):
+        c=self.kb("add","Check the draft","--to","review").split()[1]
+        self.kb("set",c,"cross-review","Codex · Approved · abcdef123456")
+        old=self.read(c)
+        self.assertFalse(old["review_recorded"])
+        self.assertIn("Incomplete",old["review_reason"])
+        self.kb("set",c,"cross-review id","a"*64)
+        record=self.read(c)
+        self.assertTrue(record["review_recorded"])
+        self.assertIn("Approval recorded",record["review_reason"])
+        self.kb("set",c,"cross-review","Codex ·  · abcdef123456")
+        self.assertFalse(self.read(c)["review_recorded"])
+        self.kb("set",c,"run stage","Interrupted")
+        self.assertIn("interrupted",self.read(c)["review_reason"])
+        self.kb("flag",c,"Inspect this run")
+        held=self.read(c)
+        self.assertIn("owner",held["review_reason"])
+        self.assertIn("interrupted",held["review_reason"])
+        self.assertNotIn("Inspect this run",held["review_reason"])
+        self.assertEqual(self.calls(),[])
+
     def test_ambiguous_records_do_not_imply_approval(self):
         app=runpy.run_path(str(KB))
         reason=app["review_reason"]
@@ -211,6 +232,7 @@ class ReviewDisplay(BoardFixture):
         self.assertIn("assigned",reason("Review",data))
         self.assertIsNone(reason("Doing",data))
         self.assertIn("Release",reason("Review",{"kind":"release"}))
+        self.assertIn("Only implementation",reason("Review",{"kind":"writing"}))
         data["cross-review id"]="d"*64
         self.assertNotIn("Both agents",reason("Review",data))
         for incomplete in ("Codex · Approved · ", " · Approved · abcdef123456",

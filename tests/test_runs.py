@@ -908,6 +908,9 @@ finally:
         result=json.loads(self.kb("run",c,"--as","codex","--recover","--json"))
         self.assertEqual(result["column"],"Review")
         self.assertTrue(self.read(c)["fields"]["flagged"])
+        reason=self.read(c)["review_reason"]
+        self.assertIn("interrupted",reason)
+        self.assertIn("owner",reason)
         self.assertFalse(self.calls())
 
     @unittest.skipUnless(MAC,"requires sandbox-exec")

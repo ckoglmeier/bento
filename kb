@@ -2177,23 +2177,32 @@ def tracking(board, section, card):
 REVIEW_MODE_HOLD = "Both agents approved. Inspect the local candidate before applying. No files changed."
 
 
+def review_record(fields):
+    """Keep partial reports readable without presenting them as a recorded vote."""
+    parts = fields.get("cross-review", "").split(" · ")
+    if (fields.get("cross-review id", "").strip() and len(parts) == 3
+            and all(part.strip() for part in parts)):
+        return parts
+    return None
+
+
 def review_reason(column, fields):
     """Explain the saved handoff, independent of today's checkout permissions."""
     if column != "Review":
         return None
-    result = fields.get("cross-review", "").split(" · ")
-    recorded = (fields.get("cross-review id", "").strip() and len(result) == 3
-                and all(part.strip() for part in result))
-    verdict = result[1] if recorded else None
+    result = review_record(fields)
+    verdict = result[1] if result else None
     hold = fields.get("flagged") or fields.get("cross-review hold")
+    owner_note = " Flagged for owner review." if hold else ""
+    if fields.get("run stage") == "Interrupted":
+        detail = " The reviewer requested changes." if verdict == "Changes requested" else ""
+        return "Run interrupted." + detail + owner_note + " Check the files before retrying."
     if verdict == "Changes requested":
-        return "The reviewer requested changes." + (" Flagged for owner review." if hold else "")
+        return "The reviewer requested changes." + owner_note
     if (verdict == "Owner review" and fields.get("flagged") == REVIEW_MODE_HOLD
             and not fields.get("cross-review hold") and fields.get("run mode") == "review"
             and fields.get("local candidate", "").endswith("/" + result[2])):
         return "Both agents approved. Review mode saved the change without applying it."
-    if fields.get("run stage") == "Interrupted":
-        return "Run interrupted. Check the files before retrying."
     if hold or verdict == "Owner review":
         return "Flagged for owner review."
     if fields.get("kind") == "release":
@@ -2220,6 +2229,7 @@ def card_json(board, section, card, decisions=None):
         "title": card.title,
         "column": section.name,
         "fields": fields,
+        "review_recorded": bool(review_record(fields)),
         "review_reason": review_reason(section.name, fields),
         "body": "\n".join(card.lines),
         "not_ready": why_not_ready(board, card),
@@ -5250,7 +5260,7 @@ def cmd_rules(args):
     policy = ("The Review limit is %d per project. At the limit, new claims wait." % limit
               if limit else "The Review limit is off. Queue size does not block claims.")
     with open(os.path.join(HERE, "AGENTS.md"), encoding="utf-8") as f:
-        print(f.read().replace("{review_limit}", policy).replace("{owner}", owner()).replace("{home}", home_dir()))
+        print(f.read().replace("<!-- review-limit -->", policy).replace("{owner}", owner()).replace("{home}", home_dir()))
 
 
 def agent_block(name):
