@@ -684,6 +684,27 @@ check "accept outside Review refused" "$("$KB" accept $V4 2>&1)" "not Review"
 check "flag outside Review refused" "$("$KB" flag $V4 x --as reviewer 2>&1)" "Flag work in Review"
 reviewcfg '{"reviewer": false, "limit": 10}'
 
+# Only an explicit owner acceptance closes a held review, never a drag or stale request.
+accept_snapshot() {
+  "$KB" show "$1" --json | python3 -c 'import json,sys; c=json.load(sys.stdin); print(json.dumps(dict(id=c["id"],base_title=c["title"],base_body=c["body"])))'
+}
+HELD=$("$KB" add "Held review" -p rw --to review | newid)
+"$KB" flag "$HELD" "Inspect totals" >/dev/null
+STALE=$(accept_snapshot "$HELD")
+"$KB" note "$HELD" "Check the latest totals" --as codex >/dev/null
+check "accept rejects stale snapshot" "$(code -H "$J" -d "$STALE" "$U/api/accept")" "409"
+check "stale acceptance keeps owner flag" "$("$KB" show "$HELD")" "flagged: Inspect totals"
+check "move to Done still works" "$(code -H "$J" -d "{\"id\":\"$HELD\",\"column\":\"Done\"}" "$U/api/move")" "200"
+check "a plain move preserves the flag" "$("$KB" show "$HELD")" "flagged: Inspect totals"
+"$KB" move "$HELD" review >/dev/null
+CURRENT=$(accept_snapshot "$HELD")
+check "inbox rejects foreign origin" "$(code -H "$J" -H 'Origin: https://example.invalid' -d "$CURRENT" "$U/api/accept")" "403"
+check "owner accepts from inbox" "$(code -H "$J" -d "$CURRENT" "$U/api/accept")" "200"
+check "inbox records owner acceptance" "$("$KB" show "$HELD")" "sam: accepted"
+checkn "inbox clears active flag" "$("$KB" show "$HELD")" "- flagged:"
+check "inbox closes review" "$("$KB" show "$HELD" --json)" '"review_closed": true'
+check "repeat acceptance refused" "$(code -H "$J" -d "$CURRENT" "$U/api/accept")" "400"
+
 # Decisions are the owner's: an agent quotes them.
 check "agent decision needs the owner's words" "$("$KB" decide "Use Stripe" --as codex 2>&1)" "--said"
 check "agent decision with words" "$("$KB" decide "Use Stripe" --as codex --said "go with stripe")" "Recorded D"

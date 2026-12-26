@@ -719,7 +719,12 @@ function inboxDo(item, verb) {
   inboxSel = itemKey(item);
   if (REPLY[verb]) return startReply(item, verb);
   if (verb === "approve") return act("/api/review", { plan: item.plan, decision: "approve", comment: "" });
-  if (verb === "accept" || verb === "finish") return act("/api/move", { id: item.id, column: "Done" });
+  if (verb === "accept") {
+    const card = cardById(item.id);
+    if (!card) return refresh(true);
+    return act("/api/accept", { id: card.id, base_title: card.title, base_body: card.body });
+  }
+  if (verb === "finish") return act("/api/move", { id: item.id, column: "Done" });
   if (verb === "promote") return act("/api/move", { id: item.id, column: "Backlog" });
   if (verb === "open") return openItem(item);
   if (verb === "keepbar" || verb === "undobar") return act("/api/bar", { id: item.id, decision: verb === "keepbar" ? "keep" : "undo" });

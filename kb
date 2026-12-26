@@ -4838,6 +4838,18 @@ def review_cards(board, ids, project, every):
     return cards
 
 
+def accept_card(board, card, who, note=None):
+    """Record explicit acceptance. Moving a card alone does not clear an owner flag."""
+    card.note("accepted%s" % (": " + one_line(note) if note else ""), who)
+    card.set("flagged", None)
+    if card.get("blocked"):  # Accepted work isn't stuck; a leftover block would mislead later readers.
+        card.note("cleared block on acceptance: %s" % card.get("blocked"), who)
+        card.set("blocked", None)
+        card.set("options", None)
+    move_card(board, card, "Done")
+    board.log(card, "accepted")
+
+
 def cmd_accept(args):
     who = (args.who or owner()).lower()
     if not is_judge(who):
@@ -4854,14 +4866,7 @@ def cmd_accept(args):
             if not one_line(args.note or ""):
                 raise KbError("Say what you checked: kb accept <id> --as reviewer --note \"...\"")
         for card in cards:
-            card.note("accepted%s" % (": " + one_line(args.note) if args.note else ""), who)
-            card.set("flagged", None)
-            if card.get("blocked"):  # Accepted work isn't stuck; a leftover block would mislead later readers.
-                card.note("cleared block on acceptance: %s" % card.get("blocked"), who)
-                card.set("blocked", None)
-                card.set("options", None)
-            move_card(board, card, "Done")
-            board.log(card, "accepted")
+            accept_card(board, card, who, args.note)
     print("Accepted %s." % ", ".join(c.id for c in cards))
 
 
@@ -5509,6 +5514,15 @@ def api_answer(data):
     return {"decision": decision}
 
 
+def api_accept(data):
+    """Accept only the Review card the owner actually saw in the Inbox."""
+    with locked() as board:
+        card, = review_cards(board, [resolve(data["id"])], None, False)
+        if data.get("base_title") != card.title or data.get("base_body") != "\n".join(card.lines):
+            raise Conflict("This card changed. Check the latest review before accepting.")
+        accept_card(board, card, owner().lower())
+
+
 def api_send_back(data):
     """Send finished work back from Review with what should change."""
     with locked() as board:
@@ -5579,7 +5593,7 @@ def make_handler(port):
     actions = {
         "/api/move": api_move, "/api/add": api_add, "/api/edit": api_edit,
         "/api/review": api_review, "/api/set": api_set, "/api/delete": api_delete, "/api/doc-save": api_doc_save, "/api/milestone-doc": api_milestone_doc, "/api/archive": lambda d: archive_done(),
-        "/api/answer": api_answer, "/api/send-back": api_send_back, "/api/inbox-order": api_inbox_order,
+        "/api/answer": api_answer, "/api/accept": api_accept, "/api/send-back": api_send_back, "/api/inbox-order": api_inbox_order,
         "/api/ship": api_ship, "/api/bar": api_bar, "/api/confirm": api_confirm,
     }
 
